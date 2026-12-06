@@ -3,7 +3,7 @@ name = "vigie"
 version = "0.1.0"
 edition = "2024"
 description = "Lightweight Windows task manager with a ghost-RAM hunter"
-license = "MIT"
+license = "GPL-3.0-or-later"
 
 [dependencies]
 egui = "0.37.0"

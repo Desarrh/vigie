@@ -137,3 +137,7 @@ quelques mesures, l'enregistre puis quitte. Options : `VIGIE_VIEW=hunter|perf|st
 `VIGIE_DATA_DIR=dossier` remplace `%APPDATA%\Vigie` (réglages, journal, veille.json) : les tests ne touchent jamais
 aux données de l'utilisateur. Règle commune (DIRECTION.md, règle n°0) : un test ne dérange jamais l'utilisateur —
 processus jetables, aucune fenêtre visible, aucune entrée simulée, rien sur ses apps ni ses réglages Windows.
+
+## License
+
+GPL-3.0-or-later — see [LICENSE](LICENSE).
