@@ -2,6 +2,8 @@
 
 <h1 align="center">Vigie</h1>
 
+<p align="center"><a href="https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe"><b>⬇ Télécharger Vigie.exe</b></a> · <a href="https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe"><b>⬇ Download Vigie.exe</b></a></p>
+
 <p align="center">Gestionnaire de tâches Windows ultra léger, en Rust, avec un <b>chasseur de RAM fantôme</b> intégré.<br>
 Même interface que l'Explorateur (thème crème / bleu nuit, rendu sur le processeur).</p>
 
@@ -9,7 +11,7 @@ Même interface que l'Explorateur (thème crème / bleu nuit, rendu sur le proce
 
 ## Lancer
 
-Télécharger l'exe depuis la [dernière release](https://github.com/Desarrh/vigie/releases/latest), ou le compiler :
+[⬇ Télécharger Vigie.exe](https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe), ou le compiler :
 
 ```
 cargo build --release
@@ -113,7 +115,7 @@ Le résumé texte est aussi écrit dans `%APPDATA%\Vigie\dernier-jeu.txt`.
 
 ## Options (menu ⋯)
 
-Langue (automatique selon Windows, français ou anglais ; aussi dans la palette Ctrl+K) · Rafraîchissement 0,5 / 1 / 2 / 5 s · GPU par processus on/off · masquer les processus Windows · colonnes ·
+Langue (automatique selon les formats régionaux de Windows, français ou anglais ; aussi dans la palette Ctrl+K) · Rafraîchissement 0,5 / 1 / 2 / 5 s · GPU par processus on/off · masquer les processus Windows · colonnes ·
 confirmation avant de terminer · **Remplacer le Gestionnaire des tâches** (Ctrl+Maj+Échap ouvre Vigie ; clé
 `Image File Execution Options\taskmgr.exe` vers une copie dans `%ProgramFiles%\Vigie`, admin demandé ; décocher efface la clé et la copie. Si la copie devient plus ancienne que Vigie, un message propose de la mettre à jour. En cas de souci : `Vigie.exe --set-taskmgr off`) ·
 relancer en administrateur.
@@ -146,7 +148,7 @@ processus jetables, aucune fenêtre visible, aucune entrée simulée, rien sur s
 
 Vigie is a very light Windows task manager written in Rust, with a built-in **ghost RAM hunter**: it finds what is using memory for nothing and lets you reclaim it in one click.
 
-**Get it:** download the .exe from the [latest release](https://github.com/Desarrh/vigie/releases/latest) and run it. One file, nothing to install. The interface follows your Windows language (English or French); you can change it in the ⋯ menu or the command palette (Ctrl+K).
+**Get it:** [⬇ Download Vigie.exe](https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe) and run it. One file, nothing to install. The interface follows your Windows regional format (English or French); you can change it in the ⋯ menu or the command palette (Ctrl+K).
 
 - **Processes:** tree or flat list with CPU, memory, disk, GPU, and open ports. End, suspend, or reprioritize from the right-click menu.
 - **RAM hunter:** forgotten dev servers, orphaned processes, build daemons, hidden background apps, idle Docker containers, and the WSL VM. Safe targets come pre-checked.
