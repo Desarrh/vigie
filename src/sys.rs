@@ -3,6 +3,7 @@
 //! élévation, mémoire en veille, plan d'alimentation, remplacement du Gestionnaire des tâches.
 #![allow(clippy::upper_case_acronyms, non_snake_case, non_camel_case_types)]
 
+use socle::tr;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, LUID};
@@ -145,7 +146,7 @@ pub fn query_processes(buf: &mut Vec<u8>) -> Vec<Raw> {
         // SAFETY : le noyau a rempli le tampon avec une liste chaînée d'entrées alignées.
         let p = unsafe { &*(buf.as_ptr().add(off) as *const SYSTEM_PROCESS_INFORMATION) };
         let name = if p.ImageName.Buffer.is_null() {
-            if p.UniqueProcessId == 0 { "Processus inactif du système".to_string() } else { "System".to_string() }
+            if p.UniqueProcessId == 0 { tr!("Processus inactif du système").to_string() } else { "System".to_string() }
         } else {
             let s = unsafe { std::slice::from_raw_parts(p.ImageName.Buffer, p.ImageName.Length as usize / 2) };
             String::from_utf16_lossy(s)
@@ -215,7 +216,7 @@ fn open_checked(pid: u32, ctime: i64, access: u32, what: &str) -> Result<Handle,
     let h = open(pid, access | th::PROCESS_QUERY_LIMITED_INFORMATION).ok_or_else(|| access_err(what))?;
     match creation_time(&h) {
         Some(t) if t == ctime => Ok(h),
-        Some(_) => Err("ce processus s’est terminé (son PID a été réutilisé)".into()),
+        Some(_) => Err(tr!("ce processus s’est terminé (son PID a été réutilisé)").into()),
         None => Err(last_err()),
     }
 }
@@ -458,7 +459,7 @@ pub fn kill(pid: u32, ctime: i64) -> Result<(), String> {
 pub fn suspend(pid: u32, ctime: i64, on: bool) -> Result<(), String> {
     let h = open_checked(pid, ctime, 0x0800 /* PROCESS_SUSPEND_RESUME */, "suspendre")?;
     let st = unsafe { if on { NtSuspendProcess(h.0) } else { NtResumeProcess(h.0) } };
-    if st < 0 { Err(format!("échec (0x{st:08X})")) } else { Ok(()) }
+    if st < 0 { Err(tr!("échec ({c})", c = format!("0x{st:08X}"))) } else { Ok(()) }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -475,22 +476,22 @@ impl Prio {
     pub const ALL: [Prio; 6] = [Prio::Realtime, Prio::High, Prio::AboveNormal, Prio::Normal, Prio::BelowNormal, Prio::Idle];
     pub fn label(self) -> &'static str {
         match self {
-            Prio::Idle => "Faible",
-            Prio::BelowNormal => "Inférieure à la normale",
-            Prio::Normal => "Normale",
-            Prio::AboveNormal => "Supérieure à la normale",
-            Prio::High => "Haute",
-            Prio::Realtime => "Temps réel",
+            Prio::Idle => tr!("Faible"),
+            Prio::BelowNormal => tr!("Inférieure à la normale"),
+            Prio::Normal => tr!("Normale"),
+            Prio::AboveNormal => tr!("Supérieure à la normale"),
+            Prio::High => tr!("Haute"),
+            Prio::Realtime => tr!("Temps réel"),
         }
     }
     pub fn short(self) -> &'static str {
         match self {
-            Prio::Idle => "prio. faible",
-            Prio::BelowNormal => "prio. basse",
+            Prio::Idle => tr!("prio. faible"),
+            Prio::BelowNormal => tr!("prio. basse"),
             Prio::Normal => "",
-            Prio::AboveNormal => "prio. +",
-            Prio::High => "prio. haute",
-            Prio::Realtime => "temps réel",
+            Prio::AboveNormal => tr!("prio. +"),
+            Prio::High => tr!("prio. haute"),
+            Prio::Realtime => tr!("temps réel"),
         }
     }
     /// Classe déduite de la priorité de base renvoyée par le noyau.
@@ -539,9 +540,9 @@ fn last_err() -> String {
 
 fn access_err(what: &str) -> String {
     if is_elevated() {
-        format!("accès refusé (impossible de {what} ce processus protégé)")
+        tr!("accès refusé (impossible de {what} ce processus protégé)", what = tr!(what))
     } else {
-        format!("accès refusé — relance Vigie en admin pour {what} ce processus")
+        tr!("accès refusé — relance Vigie en admin pour {what} ce processus", what = tr!(what))
     }
 }
 
@@ -676,12 +677,12 @@ pub fn run_elevated(args: &str, wait: bool) -> bool {
 /// Vide la liste « en veille » (cache de fichiers) : la RAM redevient libre immédiatement. Admin requis.
 pub fn purge_standby() -> Result<(), String> {
     if !is_elevated() {
-        return Err("nécessite les droits admin".into());
+        return Err(tr!("nécessite les droits admin").into());
     }
     enable_privilege("SeProfileSingleProcessPrivilege");
     let cmd: u32 = 4; // MemoryPurgeStandbyList
     let st = unsafe { NtSetSystemInformation(SYSTEM_MEMORY_LIST_INFORMATION, (&cmd as *const u32).cast(), 4) };
-    if st < 0 { Err(format!("refusé par Windows (0x{st:08X})")) } else { Ok(()) }
+    if st < 0 { Err(tr!("refusé par Windows ({c})", c = format!("0x{st:08X}"))) } else { Ok(()) }
 }
 
 // ---------- Plan d'alimentation ----------
@@ -716,7 +717,7 @@ pub fn active_power_scheme() -> Option<String> {
 
 pub fn set_power_scheme(guid: &str) -> Result<(), String> {
     use windows_sys::Win32::System::Power::PowerSetActiveScheme;
-    let g = parse_guid(guid).ok_or("GUID invalide")?;
+    let g = parse_guid(guid).ok_or(tr!("GUID invalide"))?;
     let r = unsafe { PowerSetActiveScheme(std::ptr::null_mut(), &g) };
     if r == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(r as i32).to_string()) }
 }
@@ -762,10 +763,10 @@ pub fn power_scheme_name(guid: &str) -> String {
         return l;
     }
     match guid {
-        HIGH_PERF => "Performances élevées".into(),
-        "381b4222-f694-41f0-9685-ff5bb260df2e" => "Utilisation normale".into(),
-        "a1841308-3541-4fab-bc81-f71556f20b4a" => "Économie d’énergie".into(),
-        "e9a42b02-d5df-448d-aa00-03f14749eb61" => "Performances optimales".into(),
+        HIGH_PERF => tr!("Performances élevées").into(),
+        "381b4222-f694-41f0-9685-ff5bb260df2e" => tr!("Utilisation normale").into(),
+        "a1841308-3541-4fab-bc81-f71556f20b4a" => tr!("Économie d’énergie").into(),
+        "e9a42b02-d5df-448d-aa00-03f14749eb61" => tr!("Performances optimales").into(),
         g => format!("plan {}", &g[..8.min(g.len())]),
     }
 }
@@ -820,10 +821,10 @@ pub fn set_taskmgr_direct(on: bool) -> Result<(), String> {
         if on {
             // copie dans Program Files (dossier protégé), et c'est ce chemin-là qui est inscrit
             let me = std::env::current_exe().map_err(|e| e.to_string())?;
-            let target = taskmgr_target().ok_or("ProgramFiles introuvable")?;
+            let target = taskmgr_target().ok_or(tr!("ProgramFiles introuvable"))?;
             std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| format!("Program Files : {e}"))?;
             if !me.eq(&target) {
-                std::fs::copy(&me, &target).map_err(|e| format!("copie vers {} : {e}", target.display()))?;
+                std::fs::copy(&me, &target).map_err(|e| tr!("copie vers {d} : {e}", d = target.display(), e = e))?;
             }
             let v = wide(&format!("\"{}\"", target.display()));
             RegSetKeyValueW(HKEY_LOCAL_MACHINE, wide(IFEO).as_ptr(), wide("Debugger").as_ptr(), REG_SZ, v.as_ptr().cast(), (v.len() * 2) as u32)
@@ -844,15 +845,15 @@ pub fn set_taskmgr(on: bool) -> Result<(), String> {
         return set_taskmgr_direct(on);
     }
     if !run_elevated(if on { "--set-taskmgr on" } else { "--set-taskmgr off" }, true) {
-        return Err("autorisation administrateur refusée".into());
+        return Err(tr!("autorisation administrateur refusée").into());
     }
     // Vérification vue de l'instance non élevée (et éventuellement virtualisée) : la clé HKLM et
     // la copie dans Program Files doivent être réelles, pas redirigées.
     let copie = taskmgr_target().map(|t| t.is_file()).unwrap_or(false);
     match (taskmgr_replaced() == on, !on || copie) {
         (true, true) => Ok(()),
-        (false, _) => Err("la modification n’a pas été appliquée".into()),
-        (true, false) => Err("clé écrite mais la copie dans Program Files est introuvable".into()),
+        (false, _) => Err(tr!("la modification n’a pas été appliquée").into()),
+        (true, false) => Err(tr!("clé écrite mais la copie dans Program Files est introuvable").into()),
     }
 }
 

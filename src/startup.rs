@@ -1,5 +1,6 @@
 //! Apps lancées avec Windows : clés Run (utilisateur et machine) et dossiers Démarrage,
 //! activées / désactivées comme le fait le Gestionnaire des tâches (clés `StartupApproved`).
+use socle::tr;
 use crate::sys::wide;
 use windows_sys::Win32::System::Registry::*;
 
@@ -20,11 +21,11 @@ pub enum Source {
 impl Source {
     pub fn label(self) -> &'static str {
         match self {
-            Source::UserRun => "Registre (utilisateur)",
-            Source::MachineRun => "Registre (tous les utilisateurs)",
-            Source::MachineRun32 => "Registre 32 bits (tous)",
-            Source::UserFolder => "Dossier Démarrage",
-            Source::CommonFolder => "Dossier Démarrage (tous)",
+            Source::UserRun => tr!("Registre (utilisateur)"),
+            Source::MachineRun => tr!("Registre (tous les utilisateurs)"),
+            Source::MachineRun32 => tr!("Registre 32 bits (tous)"),
+            Source::UserFolder => tr!("Dossier Démarrage"),
+            Source::CommonFolder => tr!("Dossier Démarrage (tous)"),
         }
     }
     /// Modifier l'état demande l'admin ?
@@ -126,7 +127,7 @@ pub fn set_enabled(e: &Entry, on: bool) -> Result<(), String> {
     if r == 0 {
         Ok(())
     } else if r == 5 {
-        Err("accès refusé — relance Vigie en admin pour les entrées « tous les utilisateurs »".into())
+        Err(socle::tr!("accès refusé — relance Vigie en admin pour les entrées « tous les utilisateurs »").into())
     } else {
         Err(std::io::Error::from_raw_os_error(r as i32).to_string())
     }

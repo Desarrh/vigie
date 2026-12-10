@@ -157,6 +157,7 @@ Ce qui est propre à Vigie :
 
 ## 5. Conventions
 
+- Chaque texte visible passe par `tr!` (`socle::i18n`), l'anglais est dans `lang/en.txt` (test `anglais_complet`). Les commandes sans fenêtre n'appellent pas `i18n::init` : leur sortie reste en français.
 ### Fichiers (`%APPDATA%\Vigie\`, ou `VIGIE_DATA_DIR`)
 | Fichier | Contenu |
 |---|---|

@@ -11,6 +11,7 @@
 //!
 //! « Sûr » (pré-coché) seulement quand l'arrêt ne peut rien casser d'utile.
 use crate::sampler::{Key, Proc, Snapshot};
+use socle::tr;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -27,13 +28,13 @@ pub enum Kind {
 impl Kind {
     pub fn label(self) -> &'static str {
         match self {
-            Kind::DevServer => "Serveurs de dev",
-            Kind::Orphan => "Orphelins",
-            Kind::BuildDaemon => "Démons de build",
-            Kind::Background => "Apps en fond",
-            Kind::HeavyIdle => "Lourds et inactifs",
+            Kind::DevServer => tr!("Serveurs de dev"),
+            Kind::Orphan => tr!("Orphelins"),
+            Kind::BuildDaemon => tr!("Démons de build"),
+            Kind::Background => tr!("Apps en fond"),
+            Kind::HeavyIdle => tr!("Lourds et inactifs"),
             Kind::Docker => "Docker",
-            Kind::Wsl => "Machines virtuelles",
+            Kind::Wsl => tr!("Machines virtuelles"),
         }
     }
     pub fn icon(self) -> socle::icons::Icon {
@@ -226,7 +227,7 @@ pub fn human_idle(s: f32) -> String {
     } else if m < 48 * 60 {
         format!("{} h {:02}", m / 60, m % 60)
     } else {
-        format!("{} j", m / 1440)
+        tr!("{n} j", n = m / 1440)
     }
 }
 
@@ -324,7 +325,7 @@ pub fn hunt(snap: &Snapshot, cx: &Context) -> Vec<Ghost> {
                     key: Key { pid: 0, ctime: h as i64 },
                     name: c.name.clone(),
                     kind: Kind::Docker,
-                    reason: format!("conteneur {} · inactif depuis {}{}", c.image, if c.idle_min { "≈ " } else { "" }, human_idle(c.idle_secs)),
+                    reason: tr!("conteneur {i} · inactif depuis {d}", i = c.image, d = format!("{}{}", if c.idle_min { "≈ " } else { "" }, human_idle(c.idle_secs))),
                     ram: c.mem,
                     count: 1,
                     safe: false,
@@ -349,9 +350,9 @@ pub fn hunt(snap: &Snapshot, cx: &Context) -> Vec<Ghost> {
                 name: "Docker Desktop".into(),
                 kind: Kind::Docker,
                 reason: if cx.docker.is_empty() {
-                    "aucun conteneur en cours · quitte l’app et arrête sa VM".into()
+                    tr!("aucun conteneur en cours · quitte l’app et arrête sa VM").into()
                 } else {
-                    format!("{} conteneur(s), tous inactifs · quitte l’app et arrête sa VM", cx.docker.len())
+                    tr!("{n} conteneur(s), tous inactifs · quitte l’app et arrête sa VM|{n} conteneur(s), tous inactifs · quitte l’app et arrête sa VM", n = cx.docker.len())
                 },
                 ram: ram + if cx.docker.is_empty() { vm / 2 } else { 0 },
                 count: ks.len(),
@@ -377,7 +378,7 @@ pub fn hunt(snap: &Snapshot, cx: &Context) -> Vec<Ghost> {
                     key: p.key,
                     name: p.name.to_string(),
                     kind: Kind::Wsl,
-                    reason: format!("VM WSL · {}", if p.idle_secs < 2.0 { "active".to_string() } else { format!("inactive depuis {}", idle_text(p)) }),
+                    reason: format!("VM WSL · {}", if p.idle_secs < 2.0 { tr!("active").to_string() } else { tr!("inactive depuis {d}", d = idle_text(p)) }),
                     ram,
                     count: 1,
                     safe: false,
@@ -423,8 +424,8 @@ pub fn hunt(snap: &Snapshot, cx: &Context) -> Vec<Ghost> {
                 .take(4)
                 .collect();
             let origin = match parent_name(rp) {
-                Some(pn) => format!("lancé depuis {pn}"),
-                None => "terminal fermé".into(),
+                Some(pn) => tr!("lancé depuis {x}", x = pn),
+                None => tr!("terminal fermé").into(),
             };
             let sig = signature(rp);
             push(
@@ -432,7 +433,7 @@ pub fn hunt(snap: &Snapshot, cx: &Context) -> Vec<Ghost> {
                     key: root,
                     name: rp.name.to_string(),
                     kind: Kind::DevServer,
-                    reason: format!("écoute {} · inactif depuis {} · {origin}", ports.join(" "), tree_idle_txt(&ks)),
+                    reason: tr!("écoute {p} · inactif depuis {d} · {o}", p = ports.join(" "), d = tree_idle_txt(&ks), o = origin),
                     ram: tree_ram(&ks),
                     count: ks.len(),
                     safe: orphan && idle > 120.0,
@@ -462,9 +463,10 @@ pub fn hunt(snap: &Snapshot, cx: &Context) -> Vec<Ghost> {
                     name: p.name.to_string(),
                     kind: Kind::Orphan,
                     reason: format!(
-                        "parent disparu{} · inactif depuis {}",
+                        "{}{} · {}",
+                        tr!("parent disparu"),
                         sig.as_ref().map(|s| format!(" · {s}")).unwrap_or_default(),
-                        tree_idle_txt(&ks)
+                        tr!("inactif depuis {d}", d = tree_idle_txt(&ks))
                     ),
                     ram: tree_ram(&ks),
                     count: ks.len(),
@@ -492,7 +494,7 @@ pub fn hunt(snap: &Snapshot, cx: &Context) -> Vec<Ghost> {
                         key: p.key,
                         name: p.name.to_string(),
                         kind: Kind::BuildDaemon,
-                        reason: format!("{desc} · inactif depuis {} · se relance tout seul", idle_text(p)),
+                        reason: format!("{} · {} · {}", tr!(desc), tr!("inactif depuis {d}", d = idle_text(p)), tr!("se relance tout seul")),
                         ram: tree_ram(&ks),
                         count: ks.len(),
                         safe: true,
@@ -534,7 +536,7 @@ pub fn hunt(snap: &Snapshot, cx: &Context) -> Vec<Ghost> {
                     key: root,
                     name: p.name.to_string(),
                     kind: Kind::Background,
-                    reason: format!("{desc} · aucune fenêtre · inactif depuis {}", tree_idle_txt(&ks)),
+                    reason: format!("{} · {} · {}", tr!(desc), tr!("aucune fenêtre"), tr!("inactif depuis {d}", d = tree_idle_txt(&ks))),
                     ram,
                     count: ks.len(),
                     safe: safe && idle > 60.0,
@@ -577,7 +579,7 @@ pub fn hunt(snap: &Snapshot, cx: &Context) -> Vec<Ghost> {
                     key: p.key,
                     name: p.name.to_string(),
                     kind: Kind::HeavyIdle,
-                    reason: format!("aucune fenêtre · inactif depuis {} · {} processus", tree_idle_txt(&ks), ks.len()),
+                    reason: format!("{} · {} · {}", tr!("aucune fenêtre"), tr!("inactif depuis {d}", d = tree_idle_txt(&ks)), tr!("{n} processus|{n} processus", n = ks.len())),
                     ram,
                     count: ks.len(),
                     safe: false,

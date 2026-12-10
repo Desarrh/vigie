@@ -9,6 +9,7 @@ use crate::journal::Rec;
 use crate::sampler::Key;
 use crate::sys;
 use serde::{Deserialize, Serialize};
+use socle::tr;
 
 /// Un processus à terminer (enfants d'abord), avec ce qu'il faut pour l'afficher.
 #[derive(Clone, Debug)]
@@ -61,6 +62,8 @@ pub struct Fini {
     pub journal: Vec<Rec>,
     /// mode jeu : lancé (l'état est enregistré dans mode-jeu.json)
     pub jeu: bool,
+    /// mode jeu : terminé
+    pub fin: bool,
 }
 
 fn tuer(cibles: &[Cible], errs: &mut Vec<String>) -> (usize, u64) {
@@ -71,7 +74,7 @@ fn tuer(cibles: &[Cible], errs: &mut Vec<String>) -> (usize, u64) {
                 n += 1;
                 b += c.mem;
             }
-            Err(e) if !c.name.eq_ignore_ascii_case("conhost.exe") => errs.push(format!("{} : {e}", c.name)),
+            Err(e) if !c.name.eq_ignore_ascii_case("conhost.exe") => errs.push(tr!("{a} : {b}", a = c.name, b = e)),
             Err(_) => {}
         }
     }
@@ -130,16 +133,16 @@ pub fn executer(t: Travail) -> Fini {
         Travail::Nettoyer(liste) => {
             let (n, freed, errs, journal) = chasser(&liste);
             let (message, erreur) = if errs.is_empty() {
-                (format!("Nettoyage : {n} fantôme(s) chassé(s) · ~{} libérés", human_bytes(freed)), false)
+                (tr!("Nettoyage : {n} fantôme(s) chassé(s) · ~{s} libérés|Nettoyage : {n} fantôme(s) chassé(s) · ~{s} libérés", n = n, s = human_bytes(freed)), false)
             } else {
-                (format!("{n} chassé(s), {} échec(s) : {}", errs.len(), errs[0]), true)
+                (tr!("{n} chassé(s), {f} échec(s) : {e}|{n} chassé(s), {f} échec(s) : {e}", n = n, f = errs.len(), e = errs[0]), true)
             };
-            Fini { message, erreur, libere: freed, journal, jeu: false }
+            Fini { message, erreur, libere: freed, journal, ..Default::default() }
         }
         Travail::Jeu(plan) => jouer(plan),
         Travail::Finir => {
             let (message, erreur, _) = finir();
-            Fini { message, erreur, ..Default::default() }
+            Fini { message, erreur, fin: true, ..Default::default() }
         }
     }
 }
@@ -150,7 +153,7 @@ fn jouer(plan: PlanJeu) -> Fini {
         let (n, freed, e, r) = chasser(&plan.chasses);
         libere += freed;
         if n > 0 {
-            parts.push(format!("{n} fantôme(s), {}", human_bytes(freed)));
+            parts.push(tr!("{n} fantôme(s), {s}|{n} fantôme(s), {s}", n = n, s = human_bytes(freed)));
         }
         errs.extend(e);
         journal.extend(r);
@@ -162,14 +165,14 @@ fn jouer(plan: PlanJeu) -> Fini {
         libere += freed;
         journal.extend(r);
         if n > 0 && freed > 0 {
-            parts.push(format!("{n} app(s) en veille, {}", human_bytes(freed)));
+            parts.push(tr!("{n} app(s) en veille, {s}|{n} app(s) en veille, {s}", n = n, s = human_bytes(freed)));
         }
     }
     if plan.purge {
         let before = sys::standby_bytes().unwrap_or(0);
         match sys::purge_standby() {
             Ok(()) => {
-                parts.push(format!("cache vidé ({})", human_bytes(before)));
+                parts.push(tr!("cache vidé ({s})", s = human_bytes(before)));
                 journal.push(Rec { t: crate::journal::now(), what: "cache".into(), name: "mémoire en veille".into(), bytes: before });
             }
             Err(e) => errs.push(e),
@@ -183,23 +186,23 @@ fn jouer(plan: PlanJeu) -> Fini {
                 if etat.prev_power.is_none() {
                     etat.prev_power = Some(prev);
                 }
-                parts.push("plan Performances élevées".into());
+                parts.push(tr!("plan Performances élevées").into());
             }
             Ok(None) => {}
-            Err(e) => errs.push(format!("plan d’alimentation : {e}")),
+            Err(e) => errs.push(tr!("plan d’alimentation : {e}", e = e)),
         }
     }
     etat.save();
-    let msg = if parts.is_empty() { "Mode jeu actif — rien à nettoyer".to_string() } else { format!("Mode jeu : {}", parts.join(" · ")) };
+    let msg = if parts.is_empty() { tr!("Mode jeu actif — rien à nettoyer").to_string() } else { tr!("Mode jeu : {x}", x = parts.join(" · ")) };
     let (message, erreur) = if errs.is_empty() { (msg, false) } else { (format!("{msg} — {}", errs[0]), true) };
-    Fini { message, erreur, libere, journal, jeu: true }
+    Fini { message, erreur, libere, journal, jeu: true, fin: false }
 }
 
 /// Passe en Performances élevées ; renvoie le plan précédent (à restaurer).
 /// Ne rétrograde jamais un plan déjà au maximum (Ultimate et ses copies). Aucun powercfg sauf
 /// pour recréer le plan s'il est masqué.
 pub fn enter_power() -> Result<Option<String>, String> {
-    let Some((prev, _, max)) = sys::active_power_info() else { return Err("plan actif illisible".into()) };
+    let Some((prev, _, max)) = sys::active_power_info() else { return Err(tr!("plan actif illisible").into()) };
     if max {
         return Ok(None);
     }
@@ -214,21 +217,21 @@ pub fn enter_power() -> Result<Option<String>, String> {
 /// Fin du mode jeu : restaure le plan d'alimentation et réveille les apps mises en veille.
 /// Partagé par l'interface et `--apres-jeu`. Renvoie (message, erreur, apps réveillées).
 pub fn finir() -> (String, bool, usize) {
-    let mut parts = vec!["Mode jeu terminé".to_string()];
+    let mut parts = vec![tr!("Mode jeu terminé").to_string()];
     let mut err = false;
     let mut etat = EtatJeu::load();
     if let Some(prev) = etat.prev_power.take() {
         match sys::set_power_scheme(&prev) {
-            Ok(()) => parts.push(format!("plan « {} » restauré", sys::power_scheme_name(&prev))),
+            Ok(()) => parts.push(tr!("plan « {x} » restauré", x = sys::power_scheme_name(&prev))),
             Err(e) => {
-                parts.push(format!("plan d’alimentation : {e}"));
+                parts.push(tr!("plan d’alimentation : {e}", e = e));
                 err = true;
             }
         }
     }
     let (n, b) = crate::cli::reveiller();
     if n > 0 {
-        parts.push(format!("{n} app(s) réveillée(s) ({} préchargés)", human_bytes(b)));
+        parts.push(tr!("{n} app(s) réveillée(s) ({s} préchargés)|{n} app(s) réveillée(s) ({s} préchargés)", n = n, s = human_bytes(b)));
     }
     etat.actif = false;
     etat.save();

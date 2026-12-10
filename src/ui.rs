@@ -1,11 +1,12 @@
 //! Dessin de l'interface (mêmes composants que l'Explorateur : barre d'outils, volet latéral,
 //! liste virtualisée, barre d'état, palette, fenêtres modales).
-use crate::app::{human_bytes, human_rate, pct, Action, App, Col, Confirm, Hist, View};
+use crate::app::{human_bytes, human_rate, pct, pct_int, Action, App, Col, Confirm, Hist, View};
 use crate::hunter::{self, Fix, Kind};
 use crate::sampler::{Key, Proc};
 use crate::sys::{self, Prio};
 use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui};
 use socle::icons::{self, Icon, Look};
+use socle::tr;
 use socle::ui::Command;
 use std::sync::Arc;
 
@@ -134,14 +135,14 @@ impl App {
         egui::Panel::top("toolbar").frame(Frame::new().fill(p.chrome).inner_margin(Margin::symmetric(12, 8))).show(ui, |ui| {
             ui.horizontal(|ui| {
                 // vues, en contrôle segmenté (socle)
-                let hunt = if self.ghosts.is_empty() { "Chasseur".to_string() } else { format!("Chasseur · {}", human_bytes(ghost_ram)) };
+                let hunt = if self.ghosts.is_empty() { tr!("Chasseur").to_string() } else { tr!("Chasseur · {s}", s = human_bytes(ghost_ram)) };
                 let views = [View::Procs, View::Hunter, View::Perf, View::Startup];
                 let mut cur = views.iter().position(|v| *v == self.s.view).unwrap_or(0);
                 if socle::ui::segmented(
                     ui,
                     &p,
                     &mut cur,
-                    &[(Some(Icon::ListView), "Processus"), (Some(Icon::Ghost), hunt.as_str()), (Some(Icon::Chart), "Performances"), (Some(Icon::Power), "Démarrage")],
+                    &[(Some(Icon::ListView), tr!("Processus")), (Some(Icon::Ghost), hunt.as_str()), (Some(Icon::Chart), tr!("Performances")), (Some(Icon::Power), tr!("Démarrage"))],
                 ) {
                     self.s.view = views[cur];
                 }
@@ -151,20 +152,20 @@ impl App {
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let theme_icon = if self.s.dark { Icon::Sun } else { Icon::Moon };
-                    if icons::button(ui, theme_icon, 32.0, Look::tool(&p), if self.s.dark { "Thème clair" } else { "Thème sombre" }).clicked() {
+                    if icons::button(ui, theme_icon, 32.0, Look::tool(&p), if self.s.dark { tr!("Thème clair") } else { tr!("Thème sombre") }).clicked() {
                         let d = !self.s.dark;
                         self.set_dark(d);
                     }
                     self.draw_more_menu(ui);
                     if self.game_active {
-                        if icons::wide(ui, Icon::Gamepad, "Mode jeu actif · Quitter", "", 210.0, Some((p.live, p.on_accent)), &p)
-                            .on_hover_text("Restaure le plan d’alimentation et réveille les apps mises en veille")
+                        if icons::wide(ui, Icon::Gamepad, tr!("Mode jeu actif · Quitter"), "", 210.0, Some((p.live, p.on_accent)), &p)
+                            .on_hover_text(tr!("Restaure le plan d’alimentation et réveille les apps mises en veille"))
                             .clicked()
                         {
                             self.actions.push(Action::GameExit);
                         }
-                    } else if icons::wide(ui, Icon::Gamepad, "Avant de jouer", "", 158.0, Some((p.accent, p.on_accent)), &p)
-                        .on_hover_text("Chasse les fantômes sûrs, met en veille les apps en fond, plan Performances élevées (Ctrl+G)")
+                    } else if icons::wide(ui, Icon::Gamepad, tr!("Avant de jouer"), "", 158.0, Some((p.accent, p.on_accent)), &p)
+                        .on_hover_text(tr!("Chasse les fantômes sûrs, met en veille les apps en fond, plan Performances élevées (Ctrl+G)"))
                         .clicked()
                     {
                         self.actions.push(Action::GameMode);
@@ -172,11 +173,11 @@ impl App {
                     if self.s.view == View::Procs {
                         let tree = self.s.tree;
                         let look = |on: bool| if on { Look::active(&p) } else { Look::tool(&p) };
-                        if icons::button(ui, Icon::ListView, 32.0, look(!tree), "Liste à plat (Ctrl+T)").clicked() {
+                        if icons::button(ui, Icon::ListView, 32.0, look(!tree), tr!("Liste à plat (Ctrl+T)")).clicked() {
                             self.s.tree = false;
                             self.rows_dirty = true;
                         }
-                        if icons::button(ui, Icon::Tree, 32.0, look(tree), "Arbre parent / enfants (Ctrl+T)").clicked() {
+                        if icons::button(ui, Icon::Tree, 32.0, look(tree), tr!("Arbre parent / enfants (Ctrl+T)")).clicked() {
                             self.s.tree = true;
                             self.rows_dirty = true;
                         }
@@ -195,7 +196,7 @@ impl App {
         }
         let before = self.filter.clone();
         // Autocomplétion floue (socle) : historique + noms, descriptions et ports en cours
-        let r = socle::ui::autocomplete_field(ui, &p, id, &mut self.search_field, &self.search_ac, &mut self.filter, "Rechercher — nom, PID, :port (Ctrl+F)", 280.0);
+        let r = socle::ui::autocomplete_field(ui, &p, id, &mut self.search_field, &self.search_ac, &mut self.filter, tr!("Rechercher — nom, PID, :port (Ctrl+F)"), 280.0);
         if self.filter != before {
             self.rows_dirty = true;
         }
@@ -226,32 +227,32 @@ impl App {
 
     fn draw_more_menu(&mut self, ui: &mut Ui) {
         let p = self.pal;
-        let more = icons::button(ui, Icon::More, 32.0, Look::tool(&p), "Plus d’options");
+        let more = icons::button(ui, Icon::More, 32.0, Look::tool(&p), tr!("Plus d’options"));
         egui::Popup::menu(&more).show(|ui| {
             ui.set_min_width(300.0);
-            if ui.button("Palette de commandes…   Ctrl+K").clicked() {
+            if ui.button(tr!("Palette de commandes…   Ctrl+K")).clicked() {
                 self.palette.open();
                 ui.close();
             }
             ui.separator();
-            ui.label(RichText::new("Rafraîchissement").color(p.muted).size(12.0));
+            ui.label(RichText::new(tr!("Rafraîchissement")).color(p.muted).size(12.0));
             ui.horizontal(|ui| {
-                for (ms, l) in [(500u64, "0,5 s"), (1000, "1 s"), (2000, "2 s"), (5000, "5 s")] {
+                for (ms, l) in [(500u64, tr!("0,5 s")), (1000, "1 s"), (2000, "2 s"), (5000, "5 s")] {
                     if ui.selectable_label(self.s.interval_ms == ms, l).clicked() {
                         self.set_interval(ms);
                     }
                 }
             });
             let mut gpu = self.s.gpu;
-            if ui.checkbox(&mut gpu, "Mesurer le GPU par processus").on_hover_text("Compteurs « GPU Engine » de Windows. Désactiver économise un peu de CPU.").changed() {
+            if ui.checkbox(&mut gpu, tr!("Mesurer le GPU par processus")).on_hover_text(tr!("Compteurs « GPU Engine » de Windows. Désactiver économise un peu de CPU.")).changed() {
                 self.set_gpu(gpu);
             }
-            if ui.checkbox(&mut self.s.hide_system, "Masquer les processus Windows et services").changed() {
+            if ui.checkbox(&mut self.s.hide_system, tr!("Masquer les processus Windows et services")).changed() {
                 self.rows_dirty = true;
             }
-            ui.checkbox(&mut self.s.details, "Volet de détails");
-            ui.checkbox(&mut self.s.confirm_kill, "Confirmer avant de terminer un processus");
-            ui.menu_button("Colonnes", |ui| {
+            ui.checkbox(&mut self.s.details, tr!("Volet de détails"));
+            ui.checkbox(&mut self.s.confirm_kill, tr!("Confirmer avant de terminer un processus"));
+            ui.menu_button(tr!("Colonnes"), |ui| {
                 for c in Col::OPTIONAL {
                     let mut on = self.s.cols.contains(&c);
                     if ui.checkbox(&mut on, c.label()).changed() {
@@ -264,21 +265,27 @@ impl App {
                     }
                 }
             });
+            ui.horizontal(|ui| {
+                ui.label(tr!(socle::i18n::txt::LANGUE));
+                if socle::i18n::setting(ui, &mut self.s.langue) {
+                    self.s.save();
+                }
+            });
             ui.separator();
             let mut tm = self.taskmgr;
             if ui
-                .checkbox(&mut tm, "Remplacer le Gestionnaire des tâches (Ctrl+Maj+Échap)")
-                .on_hover_text("Windows ouvrira Vigie à la place de taskmgr.exe. Décocher rend la main au Gestionnaire. Demande l’admin une fois.")
+                .checkbox(&mut tm, tr!("Remplacer le Gestionnaire des tâches (Ctrl+Maj+Échap)"))
+                .on_hover_text(tr!("Windows ouvrira Vigie à la place de taskmgr.exe. Décocher rend la main au Gestionnaire. Demande l’admin une fois."))
                 .changed()
             {
                 self.actions.push(Action::TaskmgrToggle);
             }
-            if !self.elevated && ui.button("Relancer en administrateur").on_hover_text("Voir et gérer tous les processus, vider la mémoire en veille").clicked() {
+            if !self.elevated && ui.button(tr!("Relancer en administrateur")).on_hover_text(tr!("Voir et gérer tous les processus, vider la mémoire en veille")).clicked() {
                 self.actions.push(Action::Elevate);
                 ui.close();
             }
             ui.separator();
-            if ui.button("Raccourcis clavier   F1").clicked() {
+            if ui.button(tr!("Raccourcis clavier   F1")).clicked() {
                 self.help = true;
                 ui.close();
             }
@@ -297,22 +304,22 @@ impl App {
             .show(ui, |ui| {
                 self.s.side_w = ui.available_width() + 20.0;
                 let Some(snap) = self.snap.clone() else {
-                    ui.label(RichText::new("Mesure…").color(p.muted));
+                    ui.label(RichText::new(tr!("Mesure…")).color(p.muted));
                     return;
                 };
                 let t = &snap.totals;
-                section(ui, &p, "Système");
+                section(ui, &p, tr!("Système"));
                 let mem_frac = t.mem_used as f32 / t.mem_total.max(1) as f32 * 100.0;
                 let disk = t.disk_read + t.disk_write;
                 let net = t.net_rx + t.net_tx;
                 let disk_max = self.hist.disk.max().max(1024.0 * 1024.0);
                 let net_max = self.hist.net.max().max(256.0 * 1024.0);
                 let gauges: [(&str, String, &Hist, f32, Color32); 5] = [
-                    ("Processeur", pct(t.cpu), &self.hist.cpu, 100.0, p.accent),
-                    ("Mémoire", format!("{} · {:.0} %", human_bytes(t.mem_used), mem_frac), &self.hist.mem, 100.0, p.add),
-                    ("GPU", if self.s.gpu { pct(t.gpu) } else { "désactivé".into() }, &self.hist.gpu, 100.0, p.live),
-                    ("Disque", human_rate(disk), &self.hist.disk, disk_max, p.del),
-                    ("Réseau", human_rate(net), &self.hist.net, net_max, p.accent),
+                    (tr!("Processeur"), pct(t.cpu), &self.hist.cpu, 100.0, p.accent),
+                    (tr!("Mémoire"), format!("{} · {}", human_bytes(t.mem_used), pct_int(mem_frac)), &self.hist.mem, 100.0, p.add),
+                    (tr!("GPU"), if self.s.gpu { pct(t.gpu) } else { tr!("désactivé").into() }, &self.hist.gpu, 100.0, p.live),
+                    (tr!("Disque"), human_rate(disk), &self.hist.disk, disk_max, p.del),
+                    (tr!("Réseau"), human_rate(net), &self.hist.net, net_max, p.accent),
                 ];
                 for (label, val, h, max, color) in gauges {
                     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
@@ -324,20 +331,20 @@ impl App {
                     let g = Rect::from_min_max(pos2(rect.left() + 10.0, rect.top() + 24.0), pos2(rect.right() - 10.0, rect.bottom() - 5.0));
                     ui.painter().rect_filled(g, CornerRadius::same(3), p.code);
                     graph(ui, g.shrink(1.0), h, max, color, true);
-                    if r.on_hover_text("Voir les graphiques (Ctrl+Maj+G)").clicked() {
+                    if r.on_hover_text(tr!("Voir les graphiques (Ctrl+Maj+G)")).clicked() {
                         self.s.view = View::Perf;
                     }
                 }
                 ui.add_space(8.0);
-                section(ui, &p, "Chasseur de RAM");
+                section(ui, &p, tr!("Chasseur de RAM"));
                 let total: u64 = self.ghosts.iter().map(|g| g.ram).sum();
                 let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
                 let bg = if r.hovered() { p.hover_bg } else if self.s.view == View::Hunter { p.soft } else { Color32::TRANSPARENT };
                 ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
                 let (big, small, c) = if self.ghosts.is_empty() {
-                    ("Rien à chasser".to_string(), "aucun fantôme détecté".to_string(), p.add)
+                    (tr!("Rien à chasser").to_string(), tr!("aucun fantôme détecté").to_string(), p.add)
                 } else {
-                    (format!("{} récupérables", human_bytes(total)), format!("{} fantôme(s) · {} sûr(s)", self.ghosts.len(), self.ghosts.iter().filter(|g| g.safe).count()), p.live)
+                    (tr!("{s} récupérables", s = human_bytes(total)), format!("{} · {}", tr!("{n} fantôme(s)|{n} fantôme(s)", n = self.ghosts.len()), tr!("{n} sûr(s)|{n} sûr(s)", n = self.ghosts.iter().filter(|g| g.safe).count())), p.live)
                 };
                 ico(ui, pos2(rect.left() + 18.0, rect.top() + 16.0), 16.0, Icon::Ghost, c);
                 ui.painter().text(pos2(rect.left() + 32.0, rect.top() + 16.0), Align2::LEFT_CENTER, big, FontId::proportional(13.5), c);
@@ -348,7 +355,7 @@ impl App {
                 // V2 : sieste de projet
                 if !self.projects.is_empty() {
                     ui.add_space(8.0);
-                    section(ui, &p, "Projets");
+                    section(ui, &p, tr!("Projets"));
                     for pr in self.projects.clone().iter().take(6) {
                         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
                         if r.hovered() {
@@ -357,11 +364,11 @@ impl App {
                         let asleep = pr.asleep();
                         let c = if asleep { p.muted } else { p.text };
                         ui.painter().text(pos2(rect.left() + 10.0, rect.top() + 12.0), Align2::LEFT_CENTER, &pr.name, FontId::proportional(13.0), c);
-                        let sub = if asleep { format!("endormi · {} processus", pr.keys.len()) } else { format!("{} processus · {}", pr.keys.len(), human_bytes(pr.ram)) };
+                        let sub = if asleep { tr!("endormi · {n} processus|endormi · {n} processus", n = pr.keys.len()) } else { format!("{} · {}", tr!("{n} processus|{n} processus", n = pr.keys.len()), human_bytes(pr.ram)) };
                         ui.painter().text(pos2(rect.left() + 10.0, rect.top() + 29.0), Align2::LEFT_CENTER, sub, FontId::proportional(11.0), p.muted);
                         let br = Rect::from_center_size(pos2(rect.right() - 18.0, rect.center().y), vec2(28.0, 28.0));
                         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(br));
-                        let (icon, tip) = if asleep { (Icon::Bolt, "Réveiller le projet") } else { (Icon::Sleep, "Endormir le projet : suspend ses processus et libère leur RAM, sans rien fermer") };
+                        let (icon, tip) = if asleep { (Icon::Bolt, tr!("Réveiller le projet")) } else { (Icon::Sleep, tr!("Endormir le projet : suspend ses processus et libère leur RAM, sans rien fermer")) };
                         if icons::button(&mut child, icon, 28.0, Look::tool(&p), tip).clicked() {
                             self.actions.push(if asleep { Action::WakeProject(pr.dir.clone()) } else { Action::SleepProject(pr.dir.clone()) });
                         }
@@ -370,17 +377,17 @@ impl App {
                 ui.add_space(8.0);
                 section(ui, &p, "Session");
                 let txt = format!(
-                    "{} processus · {} threads\n{} handles · {} cœurs logiques",
-                    snap.procs.len(),
-                    fmt_int(t.threads as u64),
-                    fmt_int(t.handles as u64),
-                    snap.ncpu
+                    "{} · {}\n{} · {}",
+                    tr!("{n} processus|{n} processus", n = snap.procs.len()),
+                    tr!("{n} threads", n = fmt_int(t.threads as u64)),
+                    tr!("{n} handles", n = fmt_int(t.handles as u64)),
+                    tr!("{n} cœurs logiques", n = snap.ncpu)
                 );
                 ui.label(RichText::new(txt).size(11.5).color(p.muted));
                 if self.elevated {
-                    icon_label(ui, Icon::Shield, "administrateur", 11.5, p.add);
-                } else if icons::wide(ui, Icon::Shield, "Relancer en admin", "", 170.0, None, &p)
-                    .on_hover_text("Sans admin : mémoire en veille, services et processus protégés inaccessibles")
+                    icon_label(ui, Icon::Shield, tr!("administrateur"), 11.5, p.add);
+                } else if icons::wide(ui, Icon::Shield, tr!("Relancer en admin"), "", 170.0, None, &p)
+                    .on_hover_text(tr!("Sans admin : mémoire en veille, services et processus protégés inaccessibles"))
                     .clicked()
                 {
                     self.actions.push(Action::Elevate);
@@ -396,31 +403,30 @@ impl App {
                 if let Some(snap) = &self.snap {
                     let t = &snap.totals;
                     let mut txt = format!(
-                        "{} processus · CPU {} · RAM {} / {} · engagée {} / {}",
-                        snap.procs.len(),
+                        "{} · CPU {} · RAM {} / {} · {}",
+                        tr!("{n} processus|{n} processus", n = snap.procs.len()),
                         pct(t.cpu),
                         human_bytes(t.mem_used),
                         human_bytes(t.mem_total),
-                        human_bytes(t.commit),
-                        human_bytes(t.commit_limit)
+                        tr!("engagée {c} / {l}", c = human_bytes(t.commit), l = human_bytes(t.commit_limit))
                     );
                     if let Some(sb) = t.standby {
-                        txt += &format!(" · en veille {}", human_bytes(sb));
+                        txt += &format!(" · {}", tr!("en veille {s}", s = human_bytes(sb)));
                     }
                     if !self.selected.is_empty() {
                         let mem: u64 = self.selected.iter().filter_map(|k| self.proc(*k)).map(|p| p.mem).sum();
-                        txt += &format!(" · {} sélectionné(s), {}", self.selected.len(), human_bytes(mem));
+                        txt += &format!(" · {}, {}", tr!("{n} sélectionné(s)|{n} sélectionné(s)", n = self.selected.len()), human_bytes(mem));
                     }
                     ui.label(RichText::new(txt).color(p.muted).size(12.0));
                 }
                 self.toasts.ui(ui, &p);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if let Some(snap) = &self.snap {
-                        ui.label(RichText::new(format!("mesure {:.1} ms · image {:.0} ms", snap.cost_ms, self.last_frame_ms)).color(p.muted).size(12.0))
-                            .on_hover_text(format!("Coût d’une mesure (thread d’arrière-plan) et d’une image d’interface\n{}", snap.parts));
+                        ui.label(RichText::new(tr!("mesure {m} ms · image {i} ms", m = format!("{:.1}", snap.cost_ms), i = format!("{:.0}", self.last_frame_ms))).color(p.muted).size(12.0))
+                            .on_hover_text(format!("{}\n{}", tr!("Coût d’une mesure (thread d’arrière-plan) et d’une image d’interface"), snap.parts));
                     }
                     if self.freeze {
-                        icon_label(ui, Icon::Pause, "ordre figé", 12.0, p.live).on_hover_text("Tant que la souris est sur la liste, les lignes ne changent pas de place");
+                        icon_label(ui, Icon::Pause, tr!("ordre figé"), 12.0, p.live).on_hover_text(tr!("Tant que la souris est sur la liste, les lignes ne changent pas de place"));
                     }
                 });
             });
@@ -463,7 +469,7 @@ impl App {
         let p = self.pal;
         let Some(snap) = self.snap.clone() else {
             ui.add_space(40.0);
-            ui.vertical_centered(|ui| ui.label(RichText::new("Première mesure…").color(p.muted)));
+            ui.vertical_centered(|ui| ui.label(RichText::new(tr!("Première mesure…")).color(p.muted)));
             return;
         };
         let full = ui.available_rect_before_wrap();
@@ -494,7 +500,7 @@ impl App {
             self.sort_header(ui, r, c, right);
             let tot = match c {
                 Col::Cpu => Some(pct(t.cpu)),
-                Col::Mem => Some(format!("{:.0} %", t.mem_used as f32 / t.mem_total.max(1) as f32 * 100.0)),
+                Col::Mem => Some(pct_int(t.mem_used as f32 / t.mem_total.max(1) as f32 * 100.0)),
                 Col::Gpu if self.s.gpu => Some(pct(t.gpu)),
                 _ => None,
             };
@@ -507,7 +513,7 @@ impl App {
         let n = self.rows.len();
         if n == 0 {
             ui.add_space(30.0);
-            ui.vertical_centered(|ui| ui.label(RichText::new("Aucun processus ne correspond").color(p.muted).size(15.0)));
+            ui.vertical_centered(|ui| ui.label(RichText::new(tr!("Aucun processus ne correspond")).color(p.muted).size(15.0)));
             return;
         }
         let row_full = ROW_H + ui.spacing().item_spacing.y;
@@ -635,15 +641,15 @@ impl App {
                         }
                         Col::Status => {
                             let (s, c, icon) = if pr.suspended {
-                                ("Suspendu", p.del, Some(Icon::Pause))
+                                (tr!("Suspendu"), p.del, Some(Icon::Pause))
                             } else if ghosts.contains_key(&pr.key) {
-                                ("Fantôme", p.live, Some(Icon::Ghost))
+                                (tr!("Fantôme"), p.live, Some(Icon::Ghost))
                             } else if pr.window.is_some() {
-                                ("App", p.text, None)
+                                (tr!("App"), p.text, None)
                             } else if pr.session == 0 || pr.key.pid <= 4 {
-                                ("Système", p.muted, None)
+                                (tr!("Système"), p.muted, None)
                             } else {
-                                ("Fond", p.muted, None)
+                                (tr!("Fond"), p.muted, None)
                             };
                             let prio = Prio::from_base(pr.base_prio);
                             let s = if prio != Prio::Normal && pr.key.pid > 4 { format!("{s} · {}", prio.short()) } else { s.to_string() };
@@ -661,7 +667,7 @@ impl App {
                     ui.set_max_width(420.0);
                     ui.label(RichText::new(format!("{} · PID {}", pr.name, pr.key.pid)).strong());
                     if let Some(w) = &pr.window {
-                        ui.label(format!("Fenêtre : {w}"));
+                        ui.label(tr!("Fenêtre : {w}", w = w));
                     }
                     if let Some(g) = ghosts.get(&pr.key) {
                         icon_label(ui, Icon::Ghost, g.as_str(), 12.5, p.live);
@@ -731,36 +737,36 @@ impl App {
         let first = keys.first().and_then(|k| self.proc(*k));
         ui.set_min_width(250.0);
         if many {
-            ui.label(RichText::new(format!("{} processus", keys.len())).color(self.pal.muted).size(12.0));
+            ui.label(RichText::new(tr!("{n} processus|{n} processus", n = keys.len())).color(self.pal.muted).size(12.0));
         }
         if let Some(pr) = first {
-            if !many && pr.window.is_some() && ui.button("Basculer vers la fenêtre   Entrée").clicked() {
+            if !many && pr.window.is_some() && ui.button(tr!("Basculer vers la fenêtre   Entrée")).clicked() {
                 acts.push(Action::Focus(pr.key));
                 ui.close();
             }
         }
-        if ui.button("Fermer proprement").on_hover_text("Demande aux fenêtres de se fermer (comme le bouton ×)").clicked() {
+        if ui.button(tr!("Fermer proprement")).on_hover_text(tr!("Demande aux fenêtres de se fermer (comme le bouton ×)")).clicked() {
             acts.push(Action::Close(keys.to_vec()));
             ui.close();
         }
-        if ui.button(RichText::new("Terminer   Suppr").color(self.pal.del)).clicked() {
+        if ui.button(RichText::new(tr!("Terminer   Suppr")).color(self.pal.del)).clicked() {
             acts.push(Action::Kill(keys.to_vec(), false));
             ui.close();
         }
-        if ui.button(RichText::new("Terminer l’arborescence   Maj+Suppr").color(self.pal.del)).clicked() {
+        if ui.button(RichText::new(tr!("Terminer l’arborescence   Maj+Suppr")).color(self.pal.del)).clicked() {
             acts.push(Action::Kill(keys.to_vec(), true));
             ui.close();
         }
         let susp = first.map(|p| p.suspended).unwrap_or(false);
-        if ui.button("Mettre en veille (libérer sa RAM sans fermer)").on_hover_text("Vide sa plage de travail : la RAM redevient libre, le processus continue").clicked() {
+        if ui.button(tr!("Mettre en veille (libérer sa RAM sans fermer)")).on_hover_text(tr!("Vide sa plage de travail : la RAM redevient libre, le processus continue")).clicked() {
             acts.push(Action::Trim(keys.to_vec()));
             ui.close();
         }
-        if ui.button(if susp { "Reprendre   Espace" } else { "Suspendre   Espace" }).clicked() {
+        if ui.button(if susp { tr!("Reprendre   Espace") } else { tr!("Suspendre   Espace") }).clicked() {
             acts.push(Action::Suspend(keys.to_vec(), !susp));
             ui.close();
         }
-        ui.menu_button("Priorité", |ui| {
+        ui.menu_button(tr!("Priorité"), |ui| {
             let cur = first.map(|p| Prio::from_base(p.base_prio));
             for pr in Prio::ALL {
                 if ui.selectable_label(cur == Some(pr), pr.label()).clicked() {
@@ -771,39 +777,39 @@ impl App {
         });
         ui.separator();
         if let Some(pr) = first {
-            if pr.path.is_some() && ui.button("Ouvrir l’emplacement   Ctrl+E").clicked() {
+            if pr.path.is_some() && ui.button(tr!("Ouvrir l’emplacement   Ctrl+E")).clicked() {
                 acts.push(Action::OpenLocation(pr.key));
                 ui.close();
             }
-            ui.menu_button("Copier", |ui| {
-                if ui.button("Nom et PID   Ctrl+C").clicked() {
+            ui.menu_button(tr!("Copier"), |ui| {
+                if ui.button(tr!("Nom et PID   Ctrl+C")).clicked() {
                     acts.push(Action::Copy(format!("{} ({})", pr.name, pr.key.pid)));
                     ui.close();
                 }
                 if let Some(path) = &pr.path {
-                    if ui.button("Chemin   Ctrl+Maj+C").clicked() {
+                    if ui.button(tr!("Chemin   Ctrl+Maj+C")).clicked() {
                         acts.push(Action::Copy(path.to_string()));
                         ui.close();
                     }
                 }
                 if let Some(cmd) = &pr.cmd {
-                    if ui.button("Ligne de commande").clicked() {
+                    if ui.button(tr!("Ligne de commande")).clicked() {
                         acts.push(Action::Copy(cmd.to_string()));
                         ui.close();
                     }
                 }
             });
             if let Some(par) = pr.parent {
-                if ui.button("Aller au parent").clicked() {
+                if ui.button(tr!("Aller au parent")).clicked() {
                     acts.push(Action::Select(par));
                     ui.close();
                 }
             }
-            if ui.button("Rechercher en ligne").clicked() {
+            if ui.button(tr!("Rechercher en ligne")).clicked() {
                 acts.push(Action::WebSearch(pr.name.to_string()));
                 ui.close();
             }
-            if ui.button("Ne jamais proposer au chasseur").on_hover_text(format!("Ajoute « {} » à la liste blanche", pr.name)).clicked() {
+            if ui.button(tr!("Ne jamais proposer au chasseur")).on_hover_text(tr!("Ajoute « {x} » à la liste blanche", x = pr.name)).clicked() {
                 acts.push(Action::Whitelist(pr.name.to_string()));
                 ui.close();
             }
@@ -827,7 +833,7 @@ impl App {
                     ui.label(RichText::new(format!("{} · PID {}", pr.name, pr.key.pid)).color(p.muted).size(12.0));
                 });
                 ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("×").size(16.0)).frame(false)).on_hover_text("Fermer le volet").clicked() {
+                    if ui.add(egui::Button::new(RichText::new("×").size(16.0)).frame(false)).on_hover_text(tr!("Fermer le volet")).clicked() {
                         self.s.details = false;
                     }
                 });
@@ -842,19 +848,19 @@ impl App {
             ui.add_space(8.0);
             // actions rapides
             ui.horizontal_wrapped(|ui| {
-                if pr.window.is_some() && ui.button("Basculer").on_hover_text("Mettre sa fenêtre au premier plan (Entrée)").clicked() {
+                if pr.window.is_some() && ui.button(tr!("Basculer")).on_hover_text(tr!("Mettre sa fenêtre au premier plan (Entrée)")).clicked() {
                     acts.push(Action::Focus(pr.key));
                 }
-                if ui.add(egui::Button::new(RichText::new("Terminer").color(Color32::WHITE)).fill(p.del)).on_hover_text("Suppr").clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr!("Terminer")).color(Color32::WHITE)).fill(p.del)).on_hover_text(tr!("Suppr")).clicked() {
                     acts.push(Action::Kill(vec![pr.key], false));
                 }
-                if ui.button("Arbre").on_hover_text("Terminer avec tous ses descendants (Maj+Suppr)").clicked() {
+                if ui.button(tr!("Arbre")).on_hover_text(tr!("Terminer avec tous ses descendants (Maj+Suppr)")).clicked() {
                     acts.push(Action::Kill(vec![pr.key], true));
                 }
-                if ui.button(if pr.suspended { "Reprendre" } else { "Suspendre" }).clicked() {
+                if ui.button(if pr.suspended { tr!("Reprendre") } else { tr!("Suspendre") }).clicked() {
                     acts.push(Action::Suspend(vec![pr.key], !pr.suspended));
                 }
-                if pr.path.is_some() && icons::button(ui, Icon::Folder, 28.0, Look::tool(&p), "Ouvrir l’emplacement (Ctrl+E)").clicked() {
+                if pr.path.is_some() && icons::button(ui, Icon::Folder, 28.0, Look::tool(&p), tr!("Ouvrir l’emplacement (Ctrl+E)")).clicked() {
                     acts.push(Action::OpenLocation(pr.key));
                 }
             });
@@ -870,8 +876,8 @@ impl App {
                 graph(ui, r.shrink(2.0), h, max, color, true);
                 ui.add_space(4.0);
             };
-            card(ui, "Processeur", pct(pr.cpu), &hc, hc.max().max(5.0), p.accent);
-            card(ui, "Mémoire (privée)", human_bytes(pr.mem), &hm, hm.max().max(1.0) * 1.15, p.add);
+            card(ui, tr!("Processeur"), pct(pr.cpu), &hc, hc.max().max(5.0), p.accent);
+            card(ui, tr!("Mémoire (privée)"), human_bytes(pr.mem), &hm, hm.max().max(1.0) * 1.15, p.add);
             ui.add_space(6.0);
             egui::Grid::new("kv").num_columns(2).spacing(vec2(12.0, 5.0)).show(ui, |ui| {
                 let kv = |ui: &mut Ui, k: &str, v: String| {
@@ -879,53 +885,53 @@ impl App {
                     ui.label(RichText::new(v).size(12.0));
                     ui.end_row();
                 };
-                kv(ui, "Statut", if pr.suspended { "Suspendu".into() } else if pr.window.is_some() { "App (fenêtre)".into() } else { "Arrière-plan".into() });
+                kv(ui, tr!("Statut"), if pr.suspended { tr!("Suspendu").into() } else if pr.window.is_some() { tr!("App (fenêtre)").into() } else { tr!("Arrière-plan").into() });
                 if let Some(w) = &pr.window {
-                    kv(ui, "Fenêtre", w.to_string());
+                    kv(ui, tr!("Fenêtre"), w.to_string());
                 }
-                kv(ui, "Lancé il y a", hunter::human_idle(pr.age_secs));
-                kv(ui, "Inactif depuis", if pr.idle_secs < 2.0 { "actif".into() } else { hunter::idle_text(&pr) });
-                kv(ui, "Mémoire engagée", human_bytes(pr.commit));
-                kv(ui, "Plage de travail", human_bytes(pr.ws));
+                kv(ui, tr!("Lancé il y a"), hunter::human_idle(pr.age_secs));
+                kv(ui, tr!("Inactif depuis"), if pr.idle_secs < 2.0 { tr!("actif").into() } else { hunter::idle_text(&pr) });
+                kv(ui, tr!("Mémoire engagée"), human_bytes(pr.commit));
+                kv(ui, tr!("Plage de travail"), human_bytes(pr.ws));
                 if pr.gpu_mem > 0 || pr.gpu > 0.0 {
-                    kv(ui, "GPU", format!("{} · {}", pct(pr.gpu), human_bytes(pr.gpu_mem)));
+                    kv(ui, tr!("GPU"), format!("{} · {}", pct(pr.gpu), human_bytes(pr.gpu_mem)));
                 }
-                kv(ui, "Disque", human_rate(pr.disk));
+                kv(ui, tr!("Disque"), human_rate(pr.disk));
                 kv(ui, "Threads / handles", format!("{} / {}", pr.threads, fmt_int(pr.handles as u64)));
-                kv(ui, "Priorité", Prio::from_base(pr.base_prio).label().into());
+                kv(ui, tr!("Priorité"), Prio::from_base(pr.base_prio).label().into());
                 kv(ui, "Session", pr.session.to_string());
             });
             if let Some(par) = pr.parent.and_then(|k| self.proc(k)) {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Parent").color(p.muted).size(12.0));
+                    ui.label(RichText::new(tr!("Parent")).color(p.muted).size(12.0));
                     if ui.link(format!("{} ({})", par.name, par.key.pid)).clicked() {
                         acts.push(Action::Select(par.key));
                     }
                 });
             } else if pr.key.pid > 4 {
-                ui.label(RichText::new(format!("Parent {} disparu (orphelin)", pr.ppid)).color(p.muted).size(12.0));
+                ui.label(RichText::new(tr!("Parent {p} disparu (orphelin)", p = pr.ppid)).color(p.muted).size(12.0));
             }
             if !pr.ports.is_empty() {
-                section(ui, &p, "Ports ouverts");
+                section(ui, &p, tr!("Ports ouverts"));
                 ui.horizontal_wrapped(|ui| {
                     for x in pr.ports.iter() {
                         let txt = format!("{} {}{}", if x.tcp { "TCP" } else { "UDP" }, x.port, if x.local_only { " (local)" } else { "" });
                         let r = ui.add(egui::Button::new(RichText::new(txt).monospace().size(11.5)).small());
-                        if x.tcp && r.on_hover_text("Ouvrir http://localhost:port").clicked() {
+                        if x.tcp && r.on_hover_text(tr!("Ouvrir http://localhost:port")).clicked() {
                             let _ = std::process::Command::new("explorer.exe").arg(format!("http://localhost:{}", x.port)).spawn();
                         }
                     }
                 });
             }
             if let Some(path) = &pr.path {
-                section(ui, &p, "Chemin");
-                if ui.add(egui::Label::new(RichText::new(&**path).size(11.5).color(p.accent)).sense(Sense::click())).on_hover_text("Ouvrir l’emplacement").clicked() {
+                section(ui, &p, tr!("Chemin"));
+                if ui.add(egui::Label::new(RichText::new(&**path).size(11.5).color(p.accent)).sense(Sense::click())).on_hover_text(tr!("Ouvrir l’emplacement")).clicked() {
                     acts.push(Action::OpenLocation(pr.key));
                 }
             }
             if let Some(cmd) = &pr.cmd {
-                section(ui, &p, "Ligne de commande");
+                section(ui, &p, tr!("Ligne de commande"));
                 let mut c = cmd.to_string();
                 ui.add(egui::TextEdit::multiline(&mut c).font(FontId::monospace(11.0)).desired_rows(2).desired_width(f32::INFINITY));
             }
@@ -952,30 +958,27 @@ impl App {
                                 ui.horizontal(|ui| {
                                     let (r, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
                                     icons::paint(ui.painter(), r, Icon::Ghost, p.add);
-                                    ui.label(RichText::new("Aucun fantôme").size(26.0).strong().color(p.add));
+                                    ui.label(RichText::new(tr!("Aucun fantôme")).size(26.0).strong().color(p.add));
                                 });
-                                ui.label(RichText::new("Rien ne tourne pour rien : pas de serveur de dev oublié, d’orphelin ni d’app cachée gourmande.").color(p.muted));
+                                ui.label(RichText::new(tr!("Rien ne tourne pour rien : pas de serveur de dev oublié, d’orphelin ni d’app cachée gourmande.")).color(p.muted));
                             } else {
-                                ui.label(RichText::new(format!("{} récupérables", human_bytes(total))).size(28.0).strong().color(p.live));
+                                ui.label(RichText::new(tr!("{s} récupérables", s = human_bytes(total))).size(28.0).strong().color(p.live));
                                 ui.label(
-                                    RichText::new(format!(
-                                        "{} fantôme(s) · les cibles sûres sont pré-cochées, le reste est à vérifier",
-                                        self.ghosts.len()
-                                    ))
+                                    RichText::new(tr!("{n} fantôme(s) · les cibles sûres sont pré-cochées, le reste est à vérifier|{n} fantôme(s) · les cibles sûres sont pré-cochées, le reste est à vérifier", n = self.ghosts.len()))
                                     .color(p.muted),
                                 );
                             }
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if icons::wide(ui, Icon::Gamepad, "Avant de jouer", "Ctrl+G", 200.0, None, &p).clicked() {
+                            if icons::wide(ui, Icon::Gamepad, tr!("Avant de jouer"), "Ctrl+G", 200.0, None, &p).clicked() {
                                 acts.push(Action::GameMode);
                             }
-                            let label = format!("Nettoyer la sélection · {}", human_bytes(sel_ram));
+                            let label = tr!("Nettoyer la sélection · {s}", s = human_bytes(sel_ram));
                             let w = 70.0 + label.chars().count() as f32 * 7.4;
                             if ui
                                 .add_enabled_ui(!sel.is_empty(), |ui| icons::wide(ui, Icon::Broom, &label, "", w, Some((p.accent, p.on_accent)), &p))
                                 .inner
-                                .on_hover_text("Termine chaque processus coché avec ses descendants")
+                                .on_hover_text(tr!("Termine chaque processus coché avec ses descendants"))
                                 .clicked()
                             {
                                 acts.push(Action::Clean(sel.clone()));
@@ -998,7 +1001,7 @@ impl App {
                         ui.label(RichText::new(human_bytes(sum)).size(11.5).color(p.muted));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let all = list.iter().all(|g| self.checked.get(&g.key).copied().unwrap_or(false));
-                            if ui.add(egui::Button::new(RichText::new(if all { "tout décocher" } else { "tout cocher" }).size(11.5).color(p.accent)).frame(false)).clicked() {
+                            if ui.add(egui::Button::new(RichText::new(if all { tr!("tout décocher") } else { tr!("tout cocher") }).size(11.5).color(p.accent)).frame(false)).clicked() {
                                 for g in &list {
                                     self.checked.insert(g.key, !all);
                                 }
@@ -1027,28 +1030,28 @@ impl App {
                         let maxw = rect.right() - right_w - x;
                         let top = Rect::from_min_max(pos2(x, rect.top() + 4.0), pos2(rect.right(), rect.center().y + 2.0));
                         let bot = Rect::from_min_max(pos2(x, rect.center().y), pos2(rect.right(), rect.bottom() - 4.0));
-                        let title = if g.count > 1 { format!("{}  ·  {} processus", g.name, g.count) } else { g.name.clone() };
+                        let title = if g.count > 1 { format!("{}  ·  {}", g.name, tr!("{n} processus|{n} processus", n = g.count)) } else { g.name.clone() };
                         let w = text_left(ui, top, x, &title, FontId::proportional(14.0), p.text, maxw);
                         if g.safe {
                             let br = Rect::from_min_size(pos2(x + w + 8.0, top.center().y - 8.0), vec2(36.0, 16.0));
                             ui.painter().rect_filled(br, CornerRadius::same(8), p.add_bg);
-                            ui.painter().text(br.center(), Align2::CENTER_CENTER, "sûr", FontId::proportional(10.5), p.add);
+                            ui.painter().text(br.center(), Align2::CENTER_CENTER, tr!("sûr"), FontId::proportional(10.5), p.add);
                         }
                         text_left(ui, bot, x, &g.reason, FontId::proportional(12.0), p.muted, maxw);
                         ui.painter().text(pos2(rect.right() - 250.0, rect.center().y), Align2::RIGHT_CENTER, human_bytes(g.ram), FontId::proportional(15.0), p.live);
                         // boutons
                         let b1 = Rect::from_min_size(pos2(rect.right() - 236.0, rect.center().y - 14.0), vec2(120.0, 28.0));
                         let b2 = Rect::from_min_size(pos2(rect.right() - 110.0, rect.center().y - 14.0), vec2(100.0, 28.0));
-                        let r1 = ui.put(b1, egui::Button::new(RichText::new("Toujours ignorer").size(12.0)));
-                        let r1 = r1.on_hover_text(format!("Liste blanche : « {} »", g.rule));
+                        let r1 = ui.put(b1, egui::Button::new(RichText::new(tr!("Toujours ignorer")).size(12.0)));
+                        let r1 = r1.on_hover_text(tr!("Liste blanche : « {x} »", x = g.rule));
                         if r1.clicked() {
                             acts.push(Action::Whitelist(g.rule.clone()));
                         }
                         let (label, direct) = match &g.fix {
-                            Fix::WslShutdown => ("Arrêter WSL", true),
+                            Fix::WslShutdown => (tr!("Arrêter WSL"), true),
                             Fix::DockerStop(_) => ("docker stop", true),
-                            Fix::DockerQuit => ("Quitter Docker", true),
-                            Fix::KillTree => ("Voir", false),
+                            Fix::DockerQuit => (tr!("Quitter Docker"), true),
+                            Fix::KillTree => (tr!("Voir"), false),
                         };
                         let r2 = ui.put(b2, egui::Button::new(RichText::new(label).size(12.0)));
                         if r2.clicked() {
@@ -1074,13 +1077,13 @@ impl App {
                 self.draw_games(ui);
                 self.draw_journal(ui);
                 ui.add_space(10.0);
-                egui::CollapsingHeader::new(RichText::new(format!("Liste blanche ({})", self.s.whitelist.len())).color(p.muted)).id_salt("wl").show(ui, |ui| {
+                egui::CollapsingHeader::new(RichText::new(tr!("Liste blanche ({c})", c = self.s.whitelist.len())).color(p.muted)).id_salt("wl").show(ui, |ui| {
                     if self.s.whitelist.is_empty() {
-                        ui.label(RichText::new("Vide. « Toujours ignorer » ajoute un processus ici (par nom, ou nom | fragment de ligne de commande).").color(p.muted).size(12.0));
+                        ui.label(RichText::new(tr!("Vide. « Toujours ignorer » ajoute un processus ici (par nom, ou nom | fragment de ligne de commande).")).color(p.muted).size(12.0));
                     }
                     ui.horizontal_wrapped(|ui| {
                         for r in self.s.whitelist.clone() {
-                            if ui.button(format!("{r}  ×")).on_hover_text("Retirer de la liste blanche").clicked() {
+                            if ui.button(format!("{r}  ×")).on_hover_text(tr!("Retirer de la liste blanche")).clicked() {
                                 acts.push(Action::Unwhitelist(r));
                             }
                         }
@@ -1088,10 +1091,11 @@ impl App {
                 });
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(
-                        "Règles : seuls tes processus (pas les services ni Windows) sont examinés. Claude Code, VS Code, Steam, Discord et l’explorateur ne sont jamais proposés. \
-                         « Sûr » = orphelin ou démon conçu pour se relancer, inactif depuis plusieurs minutes.",
-                    )
+                    RichText::new(format!(
+                        "{} {}",
+                        tr!("Règles : seuls tes processus (pas les services ni Windows) sont examinés. Claude Code, VS Code, Steam, Discord et l’explorateur ne sont jamais proposés."),
+                        tr!("« Sûr » : orphelin ou démon conçu pour se relancer, inactif depuis plusieurs minutes.")
+                    ))
                     .size(11.5)
                     .color(p.muted),
                 );
@@ -1114,39 +1118,32 @@ impl App {
                 let disk_max = self.hist.disk.max().max(1024.0 * 1024.0) * 1.15;
                 let net_max = self.hist.net.max().max(256.0 * 1024.0) * 1.15;
                 use crate::qol::Metric;
-                let metric_of = |t: &str| match t {
-                    "Processeur" => Some(Metric::Cpu),
-                    "Mémoire" => Some(Metric::Mem),
-                    "GPU" => Some(Metric::Gpu),
-                    "Disque" => Some(Metric::Disk),
-                    _ => None,
-                };
+                let metric_of = |t: &str| [(tr!("Processeur"), Metric::Cpu), (tr!("Mémoire"), Metric::Mem), (tr!("GPU"), Metric::Gpu), (tr!("Disque"), Metric::Disk)].into_iter().find(|(n, _)| *n == t).map(|(_, m)| m);
                 let mut pin: Option<(Metric, usize)> = None;
                 let cards: Vec<(&str, String, String, &Hist, f32, Color32)> = vec![
-                    ("Processeur", pct(t.cpu), format!("{} cœurs logiques · {} threads", snap.ncpu, fmt_int(t.threads as u64)), &self.hist.cpu, 100.0, p.accent),
+                    (tr!("Processeur"), pct(t.cpu), format!("{} · {}", tr!("{n} cœurs logiques", n = snap.ncpu), tr!("{n} threads", n = fmt_int(t.threads as u64))), &self.hist.cpu, 100.0, p.accent),
                     (
-                        "Mémoire",
+                        tr!("Mémoire"),
                         format!("{} / {}", human_bytes(t.mem_used), human_bytes(t.mem_total)),
                         format!(
-                            "engagée {} / {}{}",
-                            human_bytes(t.commit),
-                            human_bytes(t.commit_limit),
-                            t.standby.map(|s| format!(" · en veille {}", human_bytes(s))).unwrap_or_default()
+                            "{}{}",
+                            tr!("engagée {c} / {l}", c = human_bytes(t.commit), l = human_bytes(t.commit_limit)),
+                            t.standby.map(|s| format!(" · {}", tr!("en veille {s}", s = human_bytes(s)))).unwrap_or_default()
                         ),
                         &self.hist.mem,
                         100.0,
                         p.add,
                     ),
                     (
-                        "GPU",
-                        if self.s.gpu { pct(t.gpu) } else { "désactivé".into() },
-                        format!("mémoire dédiée utilisée {}", human_bytes(t.gpu_mem)),
+                        tr!("GPU"),
+                        if self.s.gpu { pct(t.gpu) } else { tr!("désactivé").into() },
+                        tr!("mémoire dédiée utilisée {s}", s = human_bytes(t.gpu_mem)),
                         &self.hist.gpu,
                         100.0,
                         p.live,
                     ),
-                    ("Disque", human_rate(t.disk_read + t.disk_write), format!("lecture {} · écriture {}", human_rate(t.disk_read), human_rate(t.disk_write)), &self.hist.disk, disk_max, p.del),
-                    ("Réseau", human_rate(t.net_rx + t.net_tx), format!("reçu {} · envoyé {}", human_rate(t.net_rx), human_rate(t.net_tx)), &self.hist.net, net_max, p.accent),
+                    (tr!("Disque"), human_rate(t.disk_read + t.disk_write), tr!("lecture {r} · écriture {w}", r = human_rate(t.disk_read), w = human_rate(t.disk_write)), &self.hist.disk, disk_max, p.del),
+                    (tr!("Réseau"), human_rate(t.net_rx + t.net_tx), tr!("reçu {r} · envoyé {s}", r = human_rate(t.net_rx), s = human_rate(t.net_tx)), &self.hist.net, net_max, p.accent),
                 ];
                 let mut it = cards.into_iter().peekable();
                 while it.peek().is_some() {
@@ -1183,12 +1180,12 @@ impl App {
                                                 let list = mo.list(m).to_vec();
                                                 let ago = mo.at.elapsed().as_secs();
                                                 resp.clone().on_hover_ui_at_pointer(|ui| {
-                                                    ui.label(RichText::new(format!("il y a {ago} s — clic pour épingler")).size(11.5).color(p.muted));
+                                                    ui.label(RichText::new(tr!("il y a {s} s — clic pour épingler", s = ago)).size(11.5).color(p.muted));
                                                     for c in &list {
                                                         ui.label(format!("{}  {}", c.name, fmt_metric(m, c.value)));
                                                     }
                                                     if list.is_empty() {
-                                                        ui.label(RichText::new("rien de notable").color(p.muted));
+                                                        ui.label(RichText::new(tr!("rien de notable")).color(p.muted));
                                                     }
                                                 });
                                             }
@@ -1197,7 +1194,7 @@ impl App {
                                             }
                                         }
                                     }
-                                    ui.label(RichText::new(format!("{} s d’historique", crate::app::HIST as u64 * self.s.interval_ms / 1000)).size(10.5).color(p.muted));
+                                    ui.label(RichText::new(tr!("{s} s d’historique", s = crate::app::HIST as u64 * self.s.interval_ms / 1000)).size(10.5).color(p.muted));
                                 });
                             });
                         }
@@ -1216,14 +1213,14 @@ impl App {
                                 let (ir, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                                 icons::paint(ui.painter(), ir, Icon::Clock, p.live);
                                 let what = match m {
-                                    Metric::Cpu => "processeur",
-                                    Metric::Mem => "mémoire",
-                                    Metric::Gpu => "GPU",
-                                    Metric::Disk => "disque",
+                                    Metric::Cpu => tr!("processeur"),
+                                    Metric::Mem => tr!("mémoire"),
+                                    Metric::Gpu => tr!("GPU"),
+                                    Metric::Disk => tr!("disque"),
                                 };
-                                ui.label(RichText::new(format!("Boîte noire · {what} · il y a {} s", mo.at.elapsed().as_secs())).strong().color(p.live));
+                                ui.label(RichText::new(tr!("Boîte noire · {what} · il y a {s} s", what = what, s = mo.at.elapsed().as_secs())).strong().color(p.live));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if icons::button(ui, Icon::Close, 24.0, Look::tool(&p), "Fermer").clicked() {
+                                    if icons::button(ui, Icon::Close, 24.0, Look::tool(&p), tr!("Fermer")).clicked() {
                                         self.bb_pin = None;
                                     }
                                 });
@@ -1236,7 +1233,7 @@ impl App {
                                             acts.push(Action::Select(c.key));
                                         }
                                     } else {
-                                        ui.label(RichText::new(format!("{} (terminé depuis)", c.name)).color(p.muted));
+                                        ui.label(RichText::new(tr!("{x} (terminé depuis)", x = c.name)).color(p.muted));
                                     }
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(fmt_metric(m, c.value)).color(p.muted)));
                                 });
@@ -1248,7 +1245,7 @@ impl App {
                 // plus gros consommateurs : le top 5 de la dernière mesure (déjà calculé par la boîte noire)
                 if let Some(mo) = self.blackbox.back().cloned() {
                     ui.columns(2, |c| {
-                        for (col, title, m) in [(0usize, "Plus gros en mémoire", Metric::Mem), (1, "Plus gros en processeur", Metric::Cpu)] {
+                        for (col, title, m) in [(0usize, tr!("Plus gros en mémoire"), Metric::Mem), (1, tr!("Plus gros en processeur"), Metric::Cpu)] {
                             let ui = &mut c[col];
                             section(ui, &p, title);
                             for cu in mo.list(m) {
@@ -1274,25 +1271,25 @@ impl App {
         let (keys, tree, names) = (keys.clone(), *tree, names.clone());
         let mut answer = None;
         let ctx = ui.ctx().clone();
-        let title = if tree { "Terminer l’arborescence ?" } else { "Terminer ?" };
+        let title = if tree { tr!("Terminer l’arborescence ?") } else { tr!("Terminer ?") };
         egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
             ui.set_max_width(420.0);
             ui.label(&names);
             ui.label(
-                RichText::new(if tree { "Le processus et tous ses descendants seront arrêtés. Les données non enregistrées seront perdues." } else { "Les données non enregistrées seront perdues." })
+                RichText::new(if tree { tr!("Le processus et tous ses descendants seront arrêtés. Les données non enregistrées seront perdues.") } else { tr!("Les données non enregistrées seront perdues.") })
                     .color(p.muted)
                     .size(12.0),
             );
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new("Terminer   Entrée").color(Color32::WHITE).strong()).fill(p.del)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr!("Terminer   Entrée")).color(Color32::WHITE).strong()).fill(p.del)).clicked() {
                     answer = Some(true);
                 }
-                if ui.button("Annuler   Échap").clicked() {
+                if ui.button(tr!("Annuler   Échap")).clicked() {
                     answer = Some(false);
                 }
                 let mut ask = self.s.confirm_kill;
-                if ui.checkbox(&mut ask, "Toujours demander").changed() {
+                if ui.checkbox(&mut ask, tr!("Toujours demander")).changed() {
                     self.s.confirm_kill = ask;
                 }
             });
@@ -1324,42 +1321,42 @@ impl App {
         let standby = self.snap.as_ref().and_then(|s| s.totals.standby);
         let mut go = false;
         let mut open = true;
-        egui::Window::new("Mode avant de jouer").open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
+        egui::Window::new(tr!("Mode avant de jouer")).open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
             ui.set_width(440.0);
             // V3 : « il te manque X Go » pour le dernier jeu joué
             if let Some((name, peak, avail)) = self.last_game() {
                 let miss = crate::qol::missing(peak, avail);
                 let (txt, c) = if miss == 0 {
-                    (format!("{name} : pic {} · {} disponibles — ça passe", human_bytes(peak), human_bytes(avail)), p.add)
+                    (tr!("{name} : pic {p} · {a} disponibles — ça passe", name = name, p = human_bytes(peak), a = human_bytes(avail)), p.add)
                 } else {
-                    (format!("{name} : pic {} · il te manque {} — coche ce qu’il faut ci-dessous", human_bytes(peak), human_bytes(miss)), p.live)
+                    (tr!("{name} : pic {p} · il te manque {m} — coche ce qu’il faut ci-dessous", name = name, p = human_bytes(peak), m = human_bytes(miss)), p.live)
                 };
                 icon_label(ui, Icon::Gamepad, txt, 12.5, c);
                 ui.add_space(6.0);
             }
-            ui.checkbox(&mut self.s.game_kill, format!("Chasser les fantômes sûrs — {} processus, {}", safe.len(), human_bytes(safe_ram)));
+            ui.checkbox(&mut self.s.game_kill, tr!("Chasser les fantômes sûrs — {n} processus, {s}|Chasser les fantômes sûrs — {n} processus, {s}", n = safe.len(), s = human_bytes(safe_ram)));
             if !safe.is_empty() {
                 let names: Vec<String> = safe.iter().take(5).map(|g| g.name.clone()).collect();
                 ui.label(RichText::new(format!("    {}", names.join(", "))).color(p.muted).size(11.5));
             }
             let trim = self.trim_candidates();
             let trim_ws: u64 = trim.iter().filter_map(|k| self.proc(*k)).map(|p| p.ws).sum();
-            ui.checkbox(&mut self.s.game_trim, format!("Mettre en veille les apps en arrière-plan — {} processus, jusqu’à {}", trim.len(), human_bytes(trim_ws)))
-                .on_hover_text("Vide leur RAM sans les fermer (navigateur, Spotify…). Elles restent ouvertes et se réveillent un peu plus lentement. Discord, Steam et la fenêtre au premier plan ne sont pas touchés.");
+            ui.checkbox(&mut self.s.game_trim, tr!("Mettre en veille les apps en arrière-plan — {n} processus, jusqu’à {s}|Mettre en veille les apps en arrière-plan — {n} processus, jusqu’à {s}", n = trim.len(), s = human_bytes(trim_ws)))
+                .on_hover_text(tr!("Vide leur RAM sans les fermer (navigateur, Spotify…). Elles restent ouvertes et se réveillent un peu plus lentement. Discord, Steam et la fenêtre au premier plan ne sont pas touchés."));
             ui.add_enabled_ui(self.elevated, |ui| {
                 ui.checkbox(
                     &mut self.s.game_purge,
                     match standby {
-                        Some(b) => format!("Vider la mémoire en veille — {}", human_bytes(b)),
-                        None => "Vider la mémoire en veille".into(),
+                        Some(b) => tr!("Vider la mémoire en veille — {s}", s = human_bytes(b)),
+                        None => tr!("Vider la mémoire en veille").into(),
                     },
                 )
-                .on_disabled_hover_text("Nécessite les droits administrateur");
+                .on_disabled_hover_text(tr!("Nécessite les droits administrateur"));
             });
             if !self.elevated {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("    nécessite l’admin").color(p.muted).size(11.5));
-                    if ui.small_button("Relancer en admin").clicked() {
+                    ui.label(RichText::new(format!("    {}", tr!("nécessite l’admin"))).color(p.muted).size(11.5));
+                    if ui.small_button(tr!("Relancer en admin")).clicked() {
                         self.actions.push(Action::Elevate);
                     }
                 });
@@ -1372,18 +1369,18 @@ impl App {
                 .clone()
             });
             let label = if max {
-                format!("Plan « Performances élevées » — déjà au maximum ({cur}), rien à changer")
+                tr!("Plan « Performances élevées » — déjà au maximum ({cur}), rien à changer", cur = cur)
             } else {
-                format!("Plan « Performances élevées » (actuel : {cur})")
+                tr!("Plan « Performances élevées » (actuel : {cur})", cur = cur)
             };
             ui.checkbox(&mut self.s.game_power, label);
-            ui.label(RichText::new("    restauré en cliquant « Quitter » ou avec Vigie.exe --apres-jeu").color(p.muted).size(11.5));
+            ui.label(RichText::new(format!("    {}", tr!("restauré en cliquant « Quitter » ou avec Vigie.exe --apres-jeu"))).color(p.muted).size(11.5));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new("Lancer   Entrée").color(p.on_accent).strong()).fill(p.accent)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr!("Lancer   Entrée")).color(p.on_accent).strong()).fill(p.accent)).clicked() {
                     go = true;
                 }
-                if ui.button("Annuler").clicked() {
+                if ui.button(tr!("Annuler")).clicked() {
                     self.game_dialog = false;
                 }
             });
@@ -1412,28 +1409,28 @@ impl App {
         let ctx = ui.ctx().clone();
         let mut open = true;
         let muted = self.pal.muted;
-        egui::Window::new("Raccourcis clavier").open(&mut open).collapsible(false).resizable(false).show(&ctx, |ui| {
+        egui::Window::new(tr!("Raccourcis clavier")).open(&mut open).collapsible(false).resizable(false).show(&ctx, |ui| {
             // « À propos » : versions de Vigie et du socle compilé dedans
             ui.label(RichText::new(format!("Vigie {} · socle {}", env!("CARGO_PKG_VERSION"), socle::VERSION)).size(11.5).color(muted));
             ui.add_space(4.0);
             egui::Grid::new("keys").num_columns(2).spacing(vec2(24.0, 4.0)).show(ui, |ui| {
                 for (k, v) in [
-                    ("Ctrl+K (ou Ctrl+P)", "Palette de commandes"),
-                    ("Ctrl+F ou taper", "Rechercher, floue (nom, PID, :port…) ; Tab complète, ↓ suggestions"),
-                    ("Ctrl+1 / 2 / 3 / 4", "Processus / Chasseur / Performances / Démarrage (aussi Ctrl+Maj+P / F / G / D)"),
-                    ("↑ ↓ PgPréc PgSuiv Début Fin", "Naviguer (Maj : étendre la sélection)"),
-                    ("← →", "Replier / déplier (arbre)"),
-                    ("Ctrl+T", "Arbre / liste à plat"),
-                    ("Entrée", "Basculer vers la fenêtre du processus"),
-                    ("Suppr / Maj+Suppr", "Terminer / terminer l’arborescence"),
-                    ("Espace", "Suspendre / reprendre"),
-                    ("Ctrl+E", "Ouvrir l’emplacement"),
-                    ("Ctrl+C / Ctrl+Maj+C", "Copier nom et PID / chemin"),
-                    ("Ctrl+A", "Tout sélectionner"),
-                    ("Ctrl+G", "Mode avant de jouer"),
-                    ("F5", "Mesurer maintenant"),
-                    ("Échap", "Effacer la recherche / la sélection"),
-                    ("Souris sur la liste", "L’ordre se fige pour viser sans que ça bouge"),
+                    (tr!("Ctrl+K (ou Ctrl+P)"), tr!("Palette de commandes")),
+                    (tr!("Ctrl+F ou taper"), tr!("Rechercher, floue (nom, PID, :port…) ; Tab complète, ↓ suggestions")),
+                    ("Ctrl+1 / 2 / 3 / 4", tr!("Processus / Chasseur / Performances / Démarrage (aussi Ctrl+Maj+P / F / G / D)")),
+                    (tr!("↑ ↓ PgPréc PgSuiv Début Fin"), tr!("Naviguer (Maj : étendre la sélection)")),
+                    ("← →", tr!("Replier / déplier (arbre)")),
+                    ("Ctrl+T", tr!("Arbre / liste à plat")),
+                    (tr!("Entrée"), tr!("Basculer vers la fenêtre du processus")),
+                    (tr!("Suppr / Maj+Suppr"), tr!("Terminer / terminer l’arborescence")),
+                    (tr!("Espace"), tr!("Suspendre / reprendre")),
+                    ("Ctrl+E", tr!("Ouvrir l’emplacement")),
+                    (tr!("Ctrl+C / Ctrl+Maj+C"), tr!("Copier nom et PID / chemin")),
+                    ("Ctrl+A", tr!("Tout sélectionner")),
+                    ("Ctrl+G", tr!("Mode avant de jouer")),
+                    ("F5", tr!("Mesurer maintenant")),
+                    (tr!("Échap"), tr!("Effacer la recherche / la sélection")),
+                    (tr!("Souris sur la liste"), tr!("L’ordre se fige pour viser sans que ça bouge")),
                 ] {
                     ui.label(RichText::new(k).monospace().strong());
                     ui.label(v);
@@ -1450,36 +1447,36 @@ impl App {
     /// L'id encode l'action : `view:hunter`, `goto:1234:133…`, `killname:node.exe`…
     fn palette_commands(&self) -> Vec<Command> {
         let mut v = vec![
-            Command::new("game", "Mode avant de jouer").group("Jeu").keys("Ctrl+G").icon(Icon::Gamepad),
-            Command::new("clean_safe", "Nettoyer les fantômes sûrs").group("Chasseur").icon(Icon::Broom).enabled(!self.safe_ghosts().is_empty()),
-            Command::new("trim_bg", "Mettre en veille les apps en arrière-plan").group("Mémoire").icon(Icon::Sleep),
-            Command::new("view:procs", "Vue Processus").group("Vue").keys("Ctrl+1").icon(Icon::ListView),
-            Command::new("view:hunter", "Vue Chasseur de RAM").group("Vue").keys("Ctrl+2").icon(Icon::Ghost),
-            Command::new("view:perf", "Vue Performances").group("Vue").keys("Ctrl+3").icon(Icon::Chart),
-            Command::new("view:startup", "Vue Démarrage").group("Vue").keys("Ctrl+4").icon(Icon::Power),
-            Command::new("tree", "Arbre / liste à plat").group("Vue").keys("Ctrl+T").icon(Icon::Tree),
-            Command::new("theme", if self.s.dark { "Thème clair" } else { "Thème sombre" }).group("Vue").icon(if self.s.dark { Icon::Sun } else { Icon::Moon }),
-            Command::new("sample", "Mesurer maintenant").group("Système").keys("F5").icon(Icon::Refresh),
-            Command::new("taskmgr", if self.taskmgr { "Rendre Ctrl+Maj+Échap au Gestionnaire Windows" } else { "Remplacer le Gestionnaire des tâches" }).group("Système").icon(Icon::Settings),
-            Command::new("help", "Raccourcis clavier").group("Aide").keys("F1").icon(Icon::Keyboard),
+            Command::new("game", tr!("Mode avant de jouer")).group(tr!("Jeu")).keys("Ctrl+G").icon(Icon::Gamepad),
+            Command::new("clean_safe", tr!("Nettoyer les fantômes sûrs")).group(tr!("Chasseur")).icon(Icon::Broom).enabled(!self.safe_ghosts().is_empty()),
+            Command::new("trim_bg", tr!("Mettre en veille les apps en arrière-plan")).group(tr!("Mémoire")).icon(Icon::Sleep),
+            Command::new("view:procs", tr!("Vue Processus")).group(tr!("Vue")).keys("Ctrl+1").icon(Icon::ListView),
+            Command::new("view:hunter", tr!("Vue Chasseur de RAM")).group(tr!("Vue")).keys("Ctrl+2").icon(Icon::Ghost),
+            Command::new("view:perf", tr!("Vue Performances")).group(tr!("Vue")).keys("Ctrl+3").icon(Icon::Chart),
+            Command::new("view:startup", tr!("Vue Démarrage")).group(tr!("Vue")).keys("Ctrl+4").icon(Icon::Power),
+            Command::new("tree", tr!("Arbre / liste à plat")).group(tr!("Vue")).keys("Ctrl+T").icon(Icon::Tree),
+            Command::new("theme", if self.s.dark { tr!("Thème clair") } else { tr!("Thème sombre") }).group(tr!("Vue")).icon(if self.s.dark { Icon::Sun } else { Icon::Moon }),
+            Command::new("sample", tr!("Mesurer maintenant")).group(tr!("Système")).keys("F5").icon(Icon::Refresh),
+            Command::new("taskmgr", if self.taskmgr { tr!("Rendre Ctrl+Maj+Échap au Gestionnaire Windows") } else { tr!("Remplacer le Gestionnaire des tâches") }).group(tr!("Système")).icon(Icon::Settings),
+            Command::new("help", tr!("Raccourcis clavier")).group(tr!("Aide")).keys("F1").icon(Icon::Keyboard),
         ];
         if self.game_active {
-            v.insert(0, Command::new("game_exit", "Quitter le mode jeu").group("Jeu").icon(Icon::Gamepad));
+            v.insert(0, Command::new("game_exit", tr!("Quitter le mode jeu")).group(tr!("Jeu")).icon(Icon::Gamepad));
         }
         if !self.elevated {
-            v.push(Command::new("elevate", "Relancer en administrateur").group("Système").icon(Icon::Shield));
+            v.push(Command::new("elevate", tr!("Relancer en administrateur")).group(tr!("Système")).icon(Icon::Shield));
         }
         if self.taskmgr_stale.load(std::sync::atomic::Ordering::Relaxed) {
-            v.insert(0, Command::new("taskmgr_update", "Mettre à jour la copie du Gestionnaire (Program Files, admin)").group("Système").icon(Icon::Shield));
+            v.insert(0, Command::new("taskmgr_update", tr!("Mettre à jour la copie du Gestionnaire (Program Files, admin)")).group(tr!("Système")).icon(Icon::Shield));
         }
         // V2 : projets en cours
         for pr in &self.projects {
             if pr.asleep() {
-                v.push(Command::new(format!("wake:{}", pr.dir), format!("Réveiller le projet {}", pr.name)).group("Projets").icon(Icon::Bolt));
+                v.push(Command::new(format!("wake:{}", pr.dir), tr!("Réveiller le projet {x}", x = pr.name)).group(tr!("Projets")).icon(Icon::Bolt));
             } else {
                 v.push(
-                    Command::new(format!("sleep:{}", pr.dir), format!("Endormir le projet {} · {} processus, {}", pr.name, pr.keys.len(), human_bytes(pr.ram)))
-                        .group("Projets")
+                    Command::new(format!("sleep:{}", pr.dir), tr!("Endormir le projet {x} · {n} processus, {s}|Endormir le projet {x} · {n} processus, {s}", x = pr.name, n = pr.keys.len(), s = human_bytes(pr.ram)))
+                        .group(tr!("Projets"))
                         .icon(Icon::Sleep),
                 );
             }
@@ -1490,15 +1487,15 @@ impl App {
         if let (Some(port), Some(snap)) = (port_query(&q), &self.snap) {
             let owners: Vec<&Proc> = snap.procs.iter().filter(|x| x.ports.iter().any(|pp| pp.tcp && pp.port == port)).collect();
             if owners.is_empty() {
-                v.insert(0, Command::new(format!("port:{port}"), format!("Rien n’écoute sur :{port}")).group("Port").icon(Icon::Info).enabled(false));
+                v.insert(0, Command::new(format!("port:{port}"), tr!("Rien n’écoute sur :{port}", port = port)).group(tr!("Port")).icon(Icon::Info).enabled(false));
             } else {
                 let who: Vec<String> = owners.iter().take(2).map(|x| format!("{} ({})", x.name, x.key.pid)).collect();
                 let ram: u64 = owners.iter().map(|x| x.mem).sum();
                 v.insert(
                     0,
-                    Command::new(format!("port:{port}"), format!(":{port} — terminer {} · {}", who.join(", "), human_bytes(ram)))
-                        .group("Port")
-                        .keys("Suppr")
+                    Command::new(format!("port:{port}"), tr!(":{port} — terminer {who} · {s}", port = port, who = who.join(", "), s = human_bytes(ram)))
+                        .group(tr!("Port"))
+                        .keys(tr!("Suppr"))
                         .icon(Icon::Close),
                 );
             }
@@ -1509,8 +1506,8 @@ impl App {
                 ps.sort_by(|a, b| b.mem.cmp(&a.mem));
                 for pr in ps.iter().take(6) {
                     v.push(
-                        Command::new(format!("goto:{}:{}", pr.key.pid, pr.key.ctime), format!("Aller à {} ({}) · {}", pr.name, pr.key.pid, human_bytes(pr.mem)))
-                            .group("Processus")
+                        Command::new(format!("goto:{}:{}", pr.key.pid, pr.key.ctime), tr!("Aller à {x} ({pid}) · {s}", x = pr.name, pid = pr.key.pid, s = human_bytes(pr.mem)))
+                            .group(tr!("Processus"))
                             .icon(Icon::ArrowRight),
                     );
                 }
@@ -1519,14 +1516,20 @@ impl App {
                 names.dedup();
                 for n in names.into_iter().take(2) {
                     let count = snap.procs.iter().filter(|x| &*x.name == n).count();
-                    v.push(Command::new(format!("killname:{n}"), format!("Terminer tous les « {n} » ({count})")).group("Processus").icon(Icon::Close));
+                    v.push(Command::new(format!("killname:{n}"), tr!("Terminer tous les « {x} » ({c})", x = n, c = count)).group(tr!("Processus")).icon(Icon::Close));
                 }
             }
         }
+        v.extend(socle::i18n::commands());
         v
     }
 
     fn run_command(&mut self, id: &str) {
+        if let Some(code) = socle::i18n::run_command(id) {
+            self.s.langue = code.into();
+            self.s.save();
+            return;
+        }
         let a = match id {
             "game" => Action::GameMode,
             "game_exit" => Action::GameExit,
@@ -1747,7 +1750,7 @@ impl App {
         }
         let avail = self.snap.as_ref().map(|s| s.totals.mem_total - s.totals.mem_used).unwrap_or(0);
         let recup: u64 = self.ghosts.iter().map(|g| g.ram).sum();
-        section(ui, &p, "Jeux");
+        section(ui, &p, tr!("Jeux"));
         let mut games: Vec<crate::qol::GamePeak> = self.s.game_peaks.values().cloned().collect();
         games.sort_by(|a, b| b.seen.cmp(&a.seen));
         for g in games.iter().take(8) {
@@ -1756,14 +1759,14 @@ impl App {
                 let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                 icons::paint(ui.painter(), ir, Icon::Gamepad, p.muted);
                 ui.label(RichText::new(&g.name).size(13.0));
-                ui.label(RichText::new(format!("pic {}", human_bytes(g.peak))).size(12.0).color(p.muted));
+                ui.label(RichText::new(tr!("pic {s}", s = human_bytes(g.peak))).size(12.0).color(p.muted));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if miss == 0 {
-                        ui.label(RichText::new("ça passe").size(12.0).color(p.add));
+                        ui.label(RichText::new(tr!("ça passe")).size(12.0).color(p.add));
                     } else if miss <= recup {
-                        ui.label(RichText::new(format!("il te manque {} — le chasseur en récupère {}", human_bytes(miss), human_bytes(recup))).size(12.0).color(p.live));
+                        ui.label(RichText::new(tr!("il te manque {m} — le chasseur en récupère {r}", m = human_bytes(miss), r = human_bytes(recup))).size(12.0).color(p.live));
                     } else {
-                        ui.label(RichText::new(format!("il te manque {}", human_bytes(miss))).size(12.0).color(p.del));
+                        ui.label(RichText::new(tr!("il te manque {m}", m = human_bytes(miss))).size(12.0).color(p.del));
                     }
                 });
             });
@@ -1776,15 +1779,15 @@ impl App {
         let p = self.pal;
         let now = crate::journal::now();
         let week: Vec<&crate::journal::Rec> = self.journal.iter().filter(|r| now.saturating_sub(r.t) < 7 * 86_400).collect();
-        section(ui, &p, "Journal");
+        section(ui, &p, tr!("Journal"));
         if week.is_empty() {
-            ui.label(RichText::new("Rien de nettoyé ces 7 derniers jours.").color(p.muted).size(12.0));
+            ui.label(RichText::new(tr!("Rien de nettoyé ces 7 derniers jours.")).color(p.muted).size(12.0));
             return;
         }
         let total: u64 = week.iter().map(|r| r.bytes).sum();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{} récupérés cette semaine", human_bytes(total))).size(15.0).strong().color(p.add));
-            ui.label(RichText::new(format!("· {} action(s)", week.len())).color(p.muted));
+            ui.label(RichText::new(tr!("{s} récupérés cette semaine", s = human_bytes(total))).size(15.0).strong().color(p.add));
+            ui.label(RichText::new(format!("· {}", tr!("{n} action(s)|{n} action(s)", n = week.len()))).color(p.muted));
         });
         // coupables récurrents
         let mut by: std::collections::HashMap<&str, (u64, usize)> = std::collections::HashMap::new();
@@ -1796,14 +1799,14 @@ impl App {
         let mut top: Vec<(&str, (u64, usize))> = by.into_iter().collect();
         top.sort_by(|a, b| b.1.0.cmp(&a.1.0));
         if let Some((n, (b, c))) = top.first() {
-            ui.label(RichText::new(format!("Coupable n°1 : {n} — {} en {c} fois", human_bytes(*b))).color(p.live).size(12.5));
+            ui.label(RichText::new(tr!("Coupable n°1 : {x} — {s} en {n} fois|Coupable n°1 : {x} — {s} en {n} fois", x = n, s = human_bytes(*b), n = c)).color(p.live).size(12.5));
         }
-        egui::CollapsingHeader::new(RichText::new("Détail").color(p.muted).size(12.0)).id_salt("journal").show(ui, |ui| {
+        egui::CollapsingHeader::new(RichText::new(tr!("Détail")).color(p.muted).size(12.0)).id_salt("journal").show(ui, |ui| {
             egui::Grid::new("jr").num_columns(4).spacing(vec2(16.0, 3.0)).show(ui, |ui| {
                 for r in self.journal.iter().rev().take(25) {
                     ui.label(RichText::new(crate::journal::ago(r.t)).color(p.muted).size(11.5));
-                    ui.label(RichText::new(&r.what).size(11.5));
-                    ui.label(RichText::new(&r.name).size(11.5));
+                    ui.label(RichText::new(tr!(&r.what)).size(11.5));
+                    ui.label(RichText::new(journal_name(&r.name)).size(11.5));
                     ui.label(RichText::new(human_bytes(r.bytes)).color(p.add).size(11.5));
                     ui.end_row();
                 }
@@ -1834,14 +1837,14 @@ impl App {
                 let running: u64 = list.iter().filter(|e| e.enabled).filter_map(|e| e.exe.as_ref().and_then(|x| ram.get(x))).map(|r| r.0).sum();
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(format!("{on} app(s) au démarrage sur {}", list.len())).size(22.0).strong());
+                        ui.label(RichText::new(tr!("{n} app(s) au démarrage sur {t}|{n} app(s) au démarrage sur {t}", n = on, t = list.len())).size(22.0).strong());
                         ui.label(
-                            RichText::new(format!("Celles qui tournent occupent {} en ce moment. Désactiver = ne plus se lancer avec Windows (rien n’est désinstallé).", human_bytes(running)))
+                            RichText::new(tr!("Celles qui tournent occupent {s} en ce moment. Désactiver : ne plus se lancer avec Windows (rien n’est désinstallé).", s = human_bytes(running)))
                                 .color(p.muted),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icons::wide(ui, Icon::Refresh, "Actualiser", "", 130.0, None, &p).clicked() {
+                        if icons::wide(ui, Icon::Refresh, tr!("Actualiser"), "", 130.0, None, &p).clicked() {
                             acts.push(Action::StartupRefresh);
                         }
                     });
@@ -1859,7 +1862,7 @@ impl App {
                     let kx = if e.enabled { sw.right() - 10.0 } else { sw.left() + 10.0 };
                     ui.painter().circle_filled(pos2(kx, sw.center().y), 7.0, if e.enabled { p.on_accent } else { p.muted });
                     let locked = e.source.needs_admin() && !self.elevated;
-                    let sr = sr.on_hover_text(if locked { "Entrée « tous les utilisateurs » : relance Vigie en admin pour la modifier" } else if e.enabled { "Désactiver au démarrage" } else { "Activer au démarrage" });
+                    let sr = sr.on_hover_text(if locked { tr!("Entrée « tous les utilisateurs » : relance Vigie en admin pour la modifier") } else if e.enabled { tr!("Désactiver au démarrage") } else { tr!("Activer au démarrage") });
                     if sr.clicked() {
                         if locked {
                             acts.push(Action::Elevate);
@@ -1883,18 +1886,26 @@ impl App {
                     match r_now {
                         Some((b, n)) => {
                             ui.painter().text(pos2(rect.right() - 120.0, rect.center().y), Align2::RIGHT_CENTER, human_bytes(b), FontId::proportional(14.0), p.live);
-                            ui.painter().text(pos2(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, format!("en cours · {n}"), FontId::proportional(11.5), p.muted);
+                            ui.painter().text(pos2(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, tr!("en cours · {c}", c = n), FontId::proportional(11.5), p.muted);
                         }
                         None => {
-                            ui.painter().text(pos2(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, "ne tourne pas", FontId::proportional(11.5), p.muted);
+                            ui.painter().text(pos2(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, tr!("ne tourne pas"), FontId::proportional(11.5), p.muted);
                         }
                     }
                 }
                 ui.add_space(10.0);
-                ui.label(RichText::new("Sources : clés Run du registre (utilisateur, machine, 32 bits) et dossiers Démarrage — les mêmes que le Gestionnaire des tâches. Les tâches planifiées et services ne sont pas listés.").size(11.5).color(p.muted));
+                ui.label(RichText::new(tr!("Sources : clés Run du registre (utilisateur, machine, 32 bits) et dossiers Démarrage — les mêmes que le Gestionnaire des tâches. Les tâches planifiées et services ne sont pas listés.")).size(11.5).color(p.muted));
             });
         });
         self.actions.extend(acts);
+    }
+}
+
+/// Nom d'une ligne du journal : le fichier est écrit en français, traduit à l'affichage.
+fn journal_name(name: &str) -> String {
+    match name.strip_suffix(" processus").and_then(|n| n.parse::<usize>().ok()) {
+        Some(n) => tr!("{n} processus|{n} processus", n = n),
+        None => tr!(name).to_string(),
     }
 }
 
@@ -1934,7 +1945,7 @@ fn fmt_int(n: u64) -> String {
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
         if i > 0 && (s.len() - i) % 3 == 0 {
-            out.push('\u{202F}');
+            out.push(if socle::i18n::current() == "fr" { '\u{202F}' } else { ',' });
         }
         out.push(c);
     }

@@ -80,12 +80,12 @@ impl Releve {
 pub fn ago(t: u64) -> String {
     let d = now().saturating_sub(t);
     if d < 60 {
-        "à l’instant".into()
+        socle::tr!("à l’instant").into()
     } else if d < 3600 {
-        format!("il y a {} min", d / 60)
+        socle::tr!("il y a {n} min", n = d / 60)
     } else if d < 86_400 {
-        format!("il y a {} h", d / 3600)
+        socle::tr!("il y a {n} h", n = d / 3600)
     } else {
-        format!("il y a {} j", d / 86_400)
+        socle::tr!("il y a {n} j", n = d / 86_400)
     }
 }

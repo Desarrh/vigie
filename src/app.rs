@@ -3,6 +3,7 @@ use crate::hunter::{self, Fix, Ghost};
 use crate::sampler::{self, Cmd, Key, Proc, Snapshot};
 use crate::sys::{self, Prio};
 use socle::theme::{self, Palette};
+use socle::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -37,14 +38,14 @@ pub enum Col {
 impl Col {
     pub fn label(self) -> &'static str {
         match self {
-            Col::Name => "Nom",
+            Col::Name => tr!("Nom"),
             Col::Pid => "PID",
-            Col::Status => "Statut",
-            Col::Cpu => "Processeur",
-            Col::Mem => "Mémoire",
-            Col::Disk => "Disque",
+            Col::Status => tr!("Statut"),
+            Col::Cpu => tr!("Processeur"),
+            Col::Mem => tr!("Mémoire"),
+            Col::Disk => tr!("Disque"),
             Col::Gpu => "GPU",
-            Col::GpuMem => "Mém. GPU",
+            Col::GpuMem => tr!("Mém. GPU"),
             Col::Ports => "Ports",
             Col::Threads => "Threads",
         }
@@ -97,6 +98,8 @@ pub struct Settings {
     pub game_peaks: HashMap<String, crate::qol::GamePeak>,
     /// V2 : dossier des projets de dev
     pub dev_root: String,
+    /// "fr", "en", ou "" = langue de Windows
+    pub langue: String,
 }
 
 impl Default for Settings {
@@ -124,6 +127,7 @@ impl Default for Settings {
             search_history: Default::default(),
             game_peaks: HashMap::new(),
             dev_root: r"C:\Dev".into(),
+            langue: String::new(),
         }
     }
 }
@@ -521,7 +525,7 @@ impl App {
         }
         if !self.taskmgr_stale_told && self.taskmgr_stale.load(std::sync::atomic::Ordering::Relaxed) {
             self.taskmgr_stale_told = true;
-            self.toast("Ctrl+Maj+Échap ouvre une ancienne copie de Vigie : Ctrl+K → « Mettre à jour la copie du Gestionnaire »", true);
+            self.toast(tr!("Ctrl+Maj+Échap ouvre une ancienne copie de Vigie : Ctrl+K → « Mettre à jour la copie du Gestionnaire »"), true);
         }
         while let Ok(f) = self.job_rx.try_recv() {
             self.job_done(f);
@@ -853,7 +857,7 @@ impl App {
         if v.len() > 4 {
             let n = v.len() - 4;
             v.truncate(4);
-            v.push(format!("et {n} autre(s)"));
+            v.push(tr!("et {n} autre(s)|et {n} autre(s)", n = n));
         }
         v.join(", ")
     }
@@ -874,9 +878,9 @@ impl App {
             Action::KillNow(keys, tree) => {
                 let (ok, errs, freed) = self.kill_keys(&keys, tree);
                 if errs.is_empty() {
-                    self.toast(format!("{ok} processus terminé(s) · {} libérés", human_bytes(freed)), false);
+                    self.toast(tr!("{n} processus terminé(s) · {s} libérés|{n} processus terminé(s) · {s} libérés", n = ok, s = human_bytes(freed)), false);
                 } else {
-                    self.toast(format!("{ok} terminé(s), {} échec(s) : {}", errs.len(), errs[0]), true);
+                    self.toast(tr!("{n} terminé(s), {f} échec(s) : {e}|{n} terminé(s), {f} échec(s) : {e}", n = ok, f = errs.len(), e = errs[0]), true);
                 }
                 self.selected.clear();
                 self.sample_now();
@@ -884,9 +888,9 @@ impl App {
             Action::Close(keys) => {
                 let n = keys.iter().filter(|k| sys::close_gracefully(k.pid)).count();
                 if n == 0 {
-                    self.toast("Aucune fenêtre à fermer (utilise « Terminer »)", true);
+                    self.toast(tr!("Aucune fenêtre à fermer (utilise « Terminer »)"), true);
                 } else {
-                    self.toast(format!("Fermeture demandée à {n} processus"), false);
+                    self.toast(tr!("Fermeture demandée à {n} processus|Fermeture demandée à {n} processus", n = n), false);
                 }
                 self.sample_now();
             }
@@ -902,7 +906,7 @@ impl App {
                 }
                 match err {
                     Some(e) => self.toast(e, true),
-                    None => self.toast(if on { "Suspendu (Espace pour reprendre)" } else { "Repris" }, false),
+                    None => self.toast(if on { tr!("Suspendu (Espace pour reprendre)") } else { tr!("Repris") }, false),
                 }
                 self.sample_now();
             }
@@ -915,28 +919,28 @@ impl App {
                 }
                 match err {
                     Some(e) => self.toast(e, true),
-                    None => self.toast(format!("Priorité : {}", p.label()), false),
+                    None => self.toast(tr!("Priorité : {p}", p = p.label()), false),
                 }
                 self.sample_now();
             }
             Action::Focus(k) => {
                 if !sys::focus_window_of(k.pid) {
-                    self.toast("Ce processus n’a pas de fenêtre", true);
+                    self.toast(tr!("Ce processus n’a pas de fenêtre"), true);
                 }
             }
             Action::OpenLocation(k) => match self.proc(k).and_then(|p| p.path.clone()) {
                 Some(p) => sys::open_location(&p),
-                None => self.toast("Emplacement inconnu (processus protégé ?)", true),
+                None => self.toast(tr!("Emplacement inconnu (processus protégé ?)"), true),
             },
             Action::Copy(s) => {
                 self.ctx.copy_text(s);
-                self.toast("Copié", false);
+                self.toast(tr!("Copié"), false);
             }
             Action::Select(k) => self.select_key(k),
             Action::Clean(keys) => {
                 let ghosts: Vec<Ghost> = self.ghosts.iter().filter(|g| keys.contains(&g.key)).cloned().collect();
                 let plan = self.plan_chasses(&ghosts);
-                self.toast(format!("Nettoyage en cours ({} fantôme(s))…", plan.len()), false);
+                self.toast(tr!("Nettoyage en cours ({n} fantôme(s))…|Nettoyage en cours ({n} fantôme(s))…", n = plan.len()), false);
                 self.spawn_job(crate::travail::Travail::Nettoyer(plan));
             }
             Action::Whitelist(rule) => {
@@ -944,7 +948,7 @@ impl App {
                     self.s.whitelist.push(rule.clone());
                     self.s.save();
                 }
-                self.toast(format!("« {rule} » ne sera plus proposé"), false);
+                self.toast(tr!("« {x} » ne sera plus proposé", x = rule), false);
                 self.sample_now();
             }
             Action::Unwhitelist(rule) => {
@@ -959,7 +963,7 @@ impl App {
                 if sys::run_elevated("--after-elevate", false) {
                     std::process::exit(0);
                 } else {
-                    self.toast("Élévation annulée", true);
+                    self.toast(tr!("Élévation annulée"), true);
                 }
             }
             Action::TaskmgrToggle => {
@@ -967,7 +971,7 @@ impl App {
                 match sys::set_taskmgr(on) {
                     Ok(()) => {
                         self.taskmgr = on;
-                        self.toast(if on { "Ctrl+Maj+Échap ouvre maintenant Vigie" } else { "Gestionnaire des tâches Windows rétabli" }, false);
+                        self.toast(if on { tr!("Ctrl+Maj+Échap ouvre maintenant Vigie") } else { tr!("Gestionnaire des tâches Windows rétabli") }, false);
                     }
                     Err(e) => self.toast(e, true),
                 }
@@ -975,7 +979,7 @@ impl App {
             Action::TaskmgrUpdate => match sys::set_taskmgr(true) {
                 Ok(()) => {
                     self.taskmgr_stale.store(false, std::sync::atomic::Ordering::Relaxed);
-                    self.toast("Copie du Gestionnaire des tâches mise à jour", false);
+                    self.toast(tr!("Copie du Gestionnaire des tâches mise à jour"), false);
                 }
                 Err(e) => self.toast(e, true),
             },
@@ -984,7 +988,7 @@ impl App {
             Action::Trim(keys) => {
                 let (n, freed, errs) = self.trim_keys(&keys);
                 if errs.is_empty() || n > 0 {
-                    self.toast(format!("{n} processus mis en veille · {} libérés (ils restent ouverts)", human_bytes(freed)), false);
+                    self.toast(tr!("{n} processus mis en veille · {s} libérés (ils restent ouverts)|{n} processus mis en veille · {s} libérés (ils restent ouverts)", n = n, s = human_bytes(freed)), false);
                 } else {
                     self.toast(errs[0].clone(), true);
                 }
@@ -993,7 +997,7 @@ impl App {
             Action::KillPort(port) => {
                 let keys: Vec<Key> = self.snap.as_ref().map(|s| s.procs.iter().filter(|p| p.ports.iter().any(|x| x.tcp && x.port == port)).map(|p| p.key).collect()).unwrap_or_default();
                 if keys.is_empty() {
-                    self.toast(format!("Rien n’écoute sur :{port}"), true);
+                    self.toast(tr!("Rien n’écoute sur :{port}", port = port), true);
                 } else {
                     self.apply(Action::Kill(keys, true));
                 }
@@ -1017,9 +1021,9 @@ impl App {
                 }
                 if n > 0 {
                     self.log(vec![crate::journal::Rec { t: crate::journal::now(), what: "sieste".into(), name: pr.name.clone(), bytes: freed }]);
-                    self.toast(format!("Projet « {} » endormi : {n} processus suspendus, {} libérés", pr.name, human_bytes(freed)), false);
+                    self.toast(tr!("Projet « {x} » endormi : {n} processus suspendus, {s} libérés|Projet « {x} » endormi : {n} processus suspendus, {s} libérés", x = pr.name, n = n, s = human_bytes(freed)), false);
                 } else {
-                    self.toast(errs.first().cloned().unwrap_or_else(|| "rien à endormir".into()), true);
+                    self.toast(errs.first().cloned().unwrap_or_else(|| tr!("rien à endormir").into()), true);
                 }
                 self.sample_now();
             }
@@ -1037,14 +1041,14 @@ impl App {
                         let _ = sys::prefetch(k.pid, k.ctime);
                     }
                 }
-                self.toast(format!("Projet « {} » réveillé : {n} processus", pr.name), false);
+                self.toast(tr!("Projet « {x} » réveillé : {n} processus|Projet « {x} » réveillé : {n} processus", x = pr.name, n = n), false);
                 self.sample_now();
             }
             Action::StartupToggle(i, on) => {
                 if let Some(e) = self.startup.as_ref().and_then(|v| v.get(i)).cloned() {
                     match crate::startup::set_enabled(&e, on) {
                         Ok(()) => {
-                            self.toast(format!("« {} » {} au démarrage", e.name, if on { "activé" } else { "désactivé" }), false);
+                            self.toast(if on { tr!("« {x} » activé au démarrage", x = e.name) } else { tr!("« {x} » désactivé au démarrage", x = e.name) }, false);
                             self.startup = Some(crate::startup::list());
                         }
                         Err(err) => self.toast(err, true),
@@ -1054,7 +1058,7 @@ impl App {
             Action::StartupRefresh => self.startup = Some(crate::startup::list()),
             Action::WebSearch(name) => {
                 let q: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '+' }).collect();
-                let _ = std::process::Command::new("explorer.exe").arg(format!("https://www.google.com/search?q={q}+processus+windows")).spawn();
+                let _ = std::process::Command::new("explorer.exe").arg(format!("https://www.google.com/search?q={q}+{}+windows", tr!("processus"))).spawn();
             }
         }
     }
@@ -1086,7 +1090,7 @@ impl App {
             let Some(p) = self.proc(k) else { continue };
             let n = p.name.to_ascii_lowercase();
             if CRITICAL.contains(&n.as_str()) || k.pid <= 4 {
-                errs.push(format!("{} est vital pour Windows", p.name));
+                errs.push(tr!("{x} est vital pour Windows", x = p.name));
                 continue;
             }
             if k.pid == self.self_pid {
@@ -1098,7 +1102,7 @@ impl App {
                     ok += 1;
                     freed += mem;
                 }
-                Err(e) => errs.push(format!("{} : {e}", p.name)),
+                Err(e) => errs.push(tr!("{a} : {b}", a = p.name, b = e)),
             }
         }
         (ok, errs, freed)
@@ -1170,7 +1174,7 @@ impl App {
             self.game_active = true;
             self.game_freed += f.libere;
         }
-        if f.message.starts_with("Mode jeu terminé") {
+        if f.fin {
             self.game_active = false;
         }
         self.toast(f.message, f.erreur);
@@ -1201,7 +1205,7 @@ impl App {
         let cibles: Vec<crate::travail::Cible> = keys.iter().filter_map(|k| self.proc(*k)).map(|p| crate::travail::Cible { key: p.key, name: p.name.to_string(), mem: p.mem }).collect();
         let (n, freed, recs) = crate::travail::endormir(&cibles);
         self.log(recs);
-        let errs = if n == 0 && !cibles.is_empty() { vec!["accès refusé (processus protégé ?)".to_string()] } else { Vec::new() };
+        let errs = if n == 0 && !cibles.is_empty() { vec![tr!("accès refusé (processus protégé ?)").to_string()] } else { Vec::new() };
         (n, freed, errs)
     }
 
@@ -1247,7 +1251,7 @@ impl App {
             power: self.s.game_power,
         };
         self.game_active = true;
-        self.toast("Mode jeu en cours…", false);
+        self.toast(tr!("Mode jeu en cours…"), false);
         self.spawn_job(crate::travail::Travail::Jeu(plan));
     }
 
@@ -1260,29 +1264,43 @@ impl App {
 pub const CRITICAL: &[&str] = &["system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "memory compression", "secure system", "lsaiso.exe"];
 
 pub fn human_bytes(b: u64) -> String {
+    let fr = socle::i18n::current() == "fr";
     let b = b as f64;
     let (v, u) = if b >= 1024.0 * 1024.0 * 1024.0 {
-        (b / (1024.0 * 1024.0 * 1024.0), "Go")
+        (b / (1024.0 * 1024.0 * 1024.0), if fr { "Go" } else { "GB" })
     } else if b >= 1024.0 * 1024.0 {
-        (b / (1024.0 * 1024.0), "Mo")
+        (b / (1024.0 * 1024.0), if fr { "Mo" } else { "MB" })
     } else if b >= 1024.0 {
-        (b / 1024.0, "Ko")
+        (b / 1024.0, if fr { "Ko" } else { "KB" })
     } else {
-        return format!("{} o", b as u64);
+        return format!("{} {}", b as u64, if fr { "o" } else { "B" });
     };
     let s = if v >= 100.0 { format!("{v:.0}") } else if v >= 10.0 { format!("{v:.1}") } else { format!("{v:.2}") };
-    format!("{} {u}", s.replace('.', ","))
+    format!("{} {u}", if fr { s.replace('.', ",") } else { s })
 }
 
 pub fn human_rate(b: f64) -> String {
     if b < 1024.0 * 0.1 {
-        return "0 Mo/s".into();
+        return tr!("0 Mo/s").into();
     }
     format!("{}/s", human_bytes(b as u64))
 }
 
 pub fn pct(v: f32) -> String {
-    if v < 0.05 { "0 %".into() } else if v < 10.0 { format!("{v:.1} %").replace('.', ",") } else { format!("{v:.0} %") }
+    if v < 0.05 {
+        pct_int(0.0)
+    } else if v >= 10.0 {
+        pct_int(v)
+    } else if socle::i18n::current() == "fr" {
+        format!("{v:.1} %").replace('.', ",")
+    } else {
+        format!("{v:.1}%")
+    }
+}
+
+/// Pourcentage sans décimale : « 23 % » en français, « 23% » en anglais.
+pub fn pct_int(v: f32) -> String {
+    format!("{v:.0}{}", if socle::i18n::current() == "fr" { " %" } else { "%" })
 }
 
 #[cfg(test)]

@@ -259,14 +259,8 @@ fn run(rx: Receiver<Cmd>, mut interval: Duration, mut gpu: bool, out: impl Fn(Ar
         };
         let cost_ms = t0.elapsed().as_secs_f32() * 1000.0;
         let ms = |d: Duration| d.as_secs_f32() * 1000.0;
-        let parts = format!(
-            "processus {:.1} ms · fenêtres {:.1} · ports {:.1} · compteurs PDH {:.1} · reste {:.1}",
-            ms(t_procs),
-            ms(t_wins - t_procs),
-            ms(t_ports - t_wins),
-            ms(t_pdh - t_ports),
-            cost_ms - ms(t_pdh)
-        );
+        let un = |v: f32| format!("{v:.1}");
+        let parts = socle::tr!("processus {p} ms · fenêtres {w} · ports {n} · compteurs PDH {c} · reste {r}", p = un(ms(t_procs)), w = un(ms(t_wins - t_procs)), n = un(ms(t_ports - t_wins)), c = un(ms(t_pdh - t_ports)), r = un(cost_ms - ms(t_pdh)));
         out(Arc::new(Snapshot { procs, totals, cost_ms, ncpu, parts, fullscreen }));
         if tick == 0 {
             pdh = Pdh::new(gpu);

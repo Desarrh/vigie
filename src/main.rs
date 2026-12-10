@@ -152,7 +152,7 @@ impl ApplicationHandler<UserEvent> for Runner {
             let _ = a.waker.set(Box::new(move || {
                 let _ = px.send_event(UserEvent::Sample);
             }));
-            if let Some(msg) = socle::crash::pending("Vigie") {
+            if let Some(msg) = socle::crash::pending_toast("Vigie", "Vigie") {
                 a.toast(msg, true);
             }
             self.app = Some(a);
@@ -307,7 +307,9 @@ fn capture_offscreen(path: &str) -> i32 {
         .and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))))
         .unwrap_or((1240, 780));
     let ctx = egui::Context::default();
-    let mut app = app::App::new(&ctx, app::Settings::load());
+    let settings = app::Settings::load();
+    init_langue(&settings.langue);
+    let mut app = app::App::new(&ctx, settings);
     let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Bgra);
     let mut px: Vec<[u8; 4]> = vec![[0; 4]; w * h];
     let t0 = Instant::now();
@@ -357,6 +359,21 @@ fn capture_offscreen(path: &str) -> i32 {
         let _ = std::fs::write(format!("{path}.txt"), dump);
     }
     0
+}
+
+/// Langue de l'interface. Jamais appelé par les commandes (`--avant-jeu`, `--etat-dev`…) :
+/// leur sortie reste en français, les autres applis la lisent.
+fn init_langue(choix: &str) {
+    socle::i18n::init(&[("en", include_str!("../lang/en.txt"))], choix);
+}
+
+#[cfg(test)]
+#[test]
+fn anglais_complet() {
+    let en = include_str!("../lang/en.txt");
+    socle::i18n::check(en).unwrap();
+    let manque = socle::i18n::missing(std::path::Path::new("src"), en);
+    assert!(manque.is_empty(), "textes sans anglais : {manque:#?}");
 }
 
 /// Instant du lancement (mesure « fenêtre utilisable en moins de 300 ms », DIRECTION.md).
@@ -436,10 +453,12 @@ fn main() {
             let _ = p.send_event(UserEvent::Front);
         });
     }
+    let settings = app::Settings::load();
+    init_langue(&settings.langue);
     let ctx = egui::Context::default();
     ctx.set_request_repaint_callback(move |info| {
         let _ = proxy.send_event(UserEvent::RepaintAt(Instant::now() + info.delay));
     });
-    let mut runner = Runner { ctx, gfx: None, app: None, settings: Some(app::Settings::load()), next_repaint: None, proxy: proxy_app };
+    let mut runner = Runner { ctx, gfx: None, app: None, settings: Some(settings), next_repaint: None, proxy: proxy_app };
     let _ = event_loop.run_app(&mut runner);
 }
