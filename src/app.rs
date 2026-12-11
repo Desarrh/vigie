@@ -70,7 +70,9 @@ impl Col {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    pub dark: bool,
+    /// ancien thème (avant le socle v0.2.1) : lu une fois pour le convertir en `apparence.theme`
+    #[serde(skip_serializing)]
+    pub dark: Option<bool>,
     pub view: View,
     pub tree: bool,
     pub sort: Col,
@@ -100,12 +102,14 @@ pub struct Settings {
     pub dev_root: String,
     /// "fr", "en", ou "" = langue de Windows
     pub langue: String,
+    /// habillage du socle : thème, fond d'image, verre, accent
+    pub apparence: socle::theme::Apparence,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            dark: true,
+            dark: None,
             view: View::Procs,
             tree: true,
             sort: Col::Mem,
@@ -128,6 +132,7 @@ impl Default for Settings {
             game_peaks: HashMap::new(),
             dev_root: r"C:\Dev".into(),
             langue: String::new(),
+            apparence: Default::default(),
         }
     }
 }
@@ -137,6 +142,10 @@ impl Settings {
     pub fn dir() -> Option<std::path::PathBuf> {
         if let Some(d) = std::env::var_os("VIGIE_DATA_DIR") {
             return Some(std::path::PathBuf::from(d));
+        }
+        // fenêtre de test sans dossier choisi : jamais les vrais réglages (règle n° 0)
+        if socle::testmode::enabled() {
+            return Some(std::env::temp_dir().join("VigieTest"));
         }
         crate::sys::appdata().map(|d| d.join("Vigie"))
     }
@@ -206,6 +215,10 @@ pub struct Row {
 
 pub enum Confirm {
     Kill { keys: Vec<Key>, tree: bool, names: String },
+    /// nettoyage du chasseur : rien ne part sans ce « oui »
+    Clean(Vec<Key>),
+    /// mode jeu (il termine les fantômes sûrs) : même règle
+    Game,
 }
 
 
@@ -219,7 +232,9 @@ pub enum Action {
     OpenLocation(Key),
     Copy(String),
     Select(Key),
+    /// demande une confirmation, puis `CleanNow`
     Clean(Vec<Key>),
+    CleanNow(Vec<Key>),
     Whitelist(String),
     Unwhitelist(String),
     GameMode,
@@ -308,7 +323,12 @@ pub struct App {
     /// V. Démarrage : RAM actuelle par exe de démarrage (calculée à la mesure, pas à l'image)
     pub startup_ram: HashMap<String, (u64, usize)>,
     pub help: bool,
-    pub game_dialog: bool,
+    /// fenêtre « Apparence » (habillage du socle)
+    pub apparence_ouverte: bool,
+    /// habillage du socle : thème, fond, verre, accent (identité VIGIE)
+    pub hab: socle::theme::Habillage,
+    /// plan d'alimentation actif (nom, déjà au maximum), relu au plus toutes les 30 s
+    pub power: Option<(std::time::Instant, String, bool)>,
     pub game_active: bool,
     pub elevated: bool,
     pub taskmgr: bool,
@@ -322,6 +342,9 @@ pub struct App {
     pub session: u32,
     pub self_pid: u32,
     pub last_frame_ms: f32,
+    /// images dessinées (VIGIE_TRACE_IMAGES) et dernière dizaine de secondes écrite
+    pub images: u64,
+    pub images_dix: u64,
     pub minimized: bool,
     /// une app est en plein écran (jeu, vidéo) : on traite les mesures sans dessiner
     pub fullscreen: bool,
@@ -350,9 +373,22 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &egui::Context, s: Settings) -> App {
-        theme::install_fonts(ctx);
-        let pal = theme::palette(s.dark);
-        theme::apply(ctx, &pal);
+        // gras réel et Segoe UI Black (chiffre principal du chasseur), comme la maquette « Chasse »
+        theme::install_fonts_with(ctx, theme::FontOptions { bold: true, ..Default::default() });
+        theme::install_display(ctx);
+        let mut s = s;
+        // ancien bouton soleil / lune : converti une fois en thème de l'habillage
+        if let Some(d) = s.dark.take() {
+            if s.apparence.theme.is_none() {
+                s.apparence.theme = Some(if d { theme::ModeTheme::Sombre } else { theme::ModeTheme::Clair });
+            }
+        }
+        let mut hab = theme::Habillage::new(ctx, theme::identite::VIGIE, s.apparence.clone(), true);
+        if socle::testmode::enabled() || std::env::var_os("VIGIE_CAPTURE").is_some() {
+            // règle n° 0 : pas d'écriture dans le cache des fonds de la vraie appli
+            hab.set_dossier_cache("VigieTest");
+        }
+        let pal = *hab.palette();
         ctx.all_styles_mut(|st| {
             st.spacing.item_spacing = egui::vec2(8.0, 6.0);
             st.spacing.button_padding = egui::vec2(10.0, 5.0);
@@ -392,7 +428,6 @@ impl App {
                 }
             })
             .ok();
-        let mut s = s;
         crate::travail::EtatJeu::migrer(s.prev_power.take());
         let game_active = crate::travail::EtatJeu::load().actif;
         if let Ok(v) = std::env::var("VIGIE_VIEW") {
@@ -430,7 +465,9 @@ impl App {
             lower_ok: false,
             startup_ram: HashMap::new(),
             help: false,
-            game_dialog: false,
+            apparence_ouverte: false,
+            hab,
+            power: None,
             game_active,
             elevated: sys::is_elevated(),
             taskmgr: sys::taskmgr_replaced(),
@@ -450,6 +487,8 @@ impl App {
             session: sys::current_session(),
             self_pid: std::process::id(),
             last_frame_ms: 0.0,
+            images: 0,
+            images_dix: 0,
             minimized: false,
             fullscreen: false,
             headless: false,
@@ -471,10 +510,24 @@ impl App {
         }
     }
 
+    /// Raccourci (palette) vers le thème de l'habillage.
     pub fn set_dark(&mut self, d: bool) {
-        self.s.dark = d;
-        self.pal = theme::palette(d);
-        theme::apply(&self.ctx, &self.pal);
+        self.hab.set_mode_theme(&self.ctx, if d { theme::ModeTheme::Sombre } else { theme::ModeTheme::Clair });
+        self.pal = *self.hab.palette();
+    }
+
+    /// Début d'image : fond prêt, thème de Windows suivi, palette du moment.
+    pub fn debut_image(&mut self, ctx: &egui::Context) {
+        self.hab.debut(ctx);
+        self.pal = *self.hab.palette();
+    }
+
+    /// Enregistre l'apparence quand l'habillage l'a changée (Ctrl+K, fenêtre Apparence).
+    pub fn garder_apparence(&mut self) {
+        if self.hab.modifie() {
+            self.s.apparence = self.hab.apparence.clone();
+            self.s.save();
+        }
     }
 
     pub fn toast(&mut self, msg: impl Into<String>, err: bool) {
@@ -591,7 +644,7 @@ impl App {
         }
         if !self.palette.is_open() && self.hist.cpu.0.len() == 2 {
             if std::env::var_os("VIGIE_GAME").is_some() {
-                self.game_dialog = true;
+                self.confirm = Some(Confirm::Game);
             }
             if std::env::var_os("VIGIE_BB").is_some() {
                 self.bb_pin = Some((crate::qol::Metric::Mem, 0));
@@ -938,6 +991,11 @@ impl App {
             }
             Action::Select(k) => self.select_key(k),
             Action::Clean(keys) => {
+                if !keys.is_empty() {
+                    self.confirm = Some(Confirm::Clean(keys));
+                }
+            }
+            Action::CleanNow(keys) => {
                 let ghosts: Vec<Ghost> = self.ghosts.iter().filter(|g| keys.contains(&g.key)).cloned().collect();
                 let plan = self.plan_chasses(&ghosts);
                 self.toast(tr!("Nettoyage en cours ({n} fantôme(s))…|Nettoyage en cours ({n} fantôme(s))…", n = plan.len()), false);
@@ -956,7 +1014,10 @@ impl App {
                 self.s.save();
                 self.sample_now();
             }
-            Action::GameMode => self.game_dialog = true,
+            Action::GameMode => {
+                self.s.view = View::Hunter;
+                self.confirm = Some(Confirm::Game);
+            }
             Action::GameExit => self.exit_game_mode(),
             Action::Elevate => {
                 self.s.save();
@@ -1226,13 +1287,6 @@ impl App {
             .collect()
     }
 
-    /// V3 : dernier jeu vu (nom, pic, RAM disponible maintenant).
-    pub fn last_game(&self) -> Option<(String, u64, u64)> {
-        let g = self.s.game_peaks.values().max_by_key(|g| g.seen)?;
-        let avail = self.snap.as_ref().map(|s| s.totals.mem_total - s.totals.mem_used)?;
-        Some((g.name.clone(), g.peak, avail))
-    }
-
     // ---------- Mode avant de jouer ----------
     pub fn safe_ghosts(&self) -> Vec<Ghost> {
         self.ghosts.iter().filter(|g| g.safe).cloned().collect()
@@ -1307,6 +1361,25 @@ pub fn pct_int(v: f32) -> String {
 mod tests {
     use super::*;
     use crate::sampler::Totals;
+
+    /// Règle de sûreté : « Nettoyer » et le mode jeu ne terminent rien sans confirmation.
+    /// Fantôme factice (PID inexistant) : aucun vrai processus n'est touché.
+    #[test]
+    fn nettoyer_demande_confirmation() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, Settings::default());
+        let k = Key { pid: 4_000_000_001, ctime: 1 };
+        app.ghosts = vec![Ghost { key: k, name: "factice.exe".into(), kind: hunter::Kind::DevServer, reason: String::new(), ram: 1 << 20, count: 1, safe: true, fix: Fix::KillTree, rule: "factice.exe".into(), cmd: None }];
+        app.apply(Action::Clean(vec![k]));
+        assert!(matches!(app.confirm, Some(Confirm::Clean(_))), "une confirmation est demandée");
+        assert_eq!(app.busy, 0, "rien n'est lancé avant le « oui »");
+        app.confirm = None;
+        app.apply(Action::GameMode);
+        assert!(matches!(app.confirm, Some(Confirm::Game)));
+        assert_eq!(app.busy, 0);
+        app.apply(Action::Clean(Vec::new()));
+        assert!(matches!(app.confirm, Some(Confirm::Game)), "liste vide : rien de plus");
+    }
 
     /// Objectif DIRECTION.md : recherche < 5 ms. 400 faux processus, frappe de « node », puis « :51 ».
     #[test]

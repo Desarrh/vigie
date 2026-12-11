@@ -5,7 +5,7 @@
 <p align="center"><a href="https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe"><b>⬇ Télécharger Vigie.exe</b></a> · <a href="https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe"><b>⬇ Download Vigie.exe</b></a></p>
 
 <p align="center">Gestionnaire de tâches Windows ultra léger, en Rust, avec un <b>chasseur de RAM fantôme</b> intégré.<br>
-Même interface que l'Explorateur (thème crème / bleu nuit, rendu sur le processeur).</p>
+Habillage du socle : thème sombre, clair ou comme Windows, fond d'image et verre réglables (rendu sur le processeur).</p>
 
 <p align="center">Interface en français et en anglais · <a href="#english">English</a></p>
 
@@ -18,7 +18,7 @@ cargo build --release
 target\release\vigie.exe        (ou dist\Vigie.exe)
 ```
 
-Un seul exe (~5,9 Mo), sans installation. Une seule fenêtre : relancer Vigie ramène celle qui est ouverte.
+Un seul exe (~10,6 Mo), sans installation. Une seule fenêtre : relancer Vigie ramène celle qui est ouverte.
 
 ## Ce qu'il fait
 
@@ -33,11 +33,11 @@ ouvrir l'emplacement (dans l'Explorateur s'il est installé dans `C:\Dev\explora
 serveurs de dev oubliés (node, python, cargo… qui écoutent sur un port), orphelins (terminal fermé), démons de build
 (VBCSCompiler, MSBuild, Gradle), apps connues sans fenêtre (Edge en pré-chargement, Widgets, Teams, OneDrive, Adobe…),
 arbres lourds et inactifs, VM WSL (`wsl --shutdown`), **Docker** : conteneurs inactifs (`docker stop`) et Docker Desktop
-sans conteneur actif (quitte l'app et arrête sa VM). Docker n'est interrogé que s'il tourne, toutes les 20 s. Les cibles **sûres** sont pré-cochées ; un clic nettoie.
+sans conteneur actif (quitte l'app et arrête sa VM). Docker n'est interrogé que s'il tourne, toutes les 20 s. Les cibles **sûres** sont pré-cochées ; « Nettoyer la sélection » montre la liste et demande confirmation.
 « Toujours ignorer » ajoute une règle à la liste blanche (`nom.exe` ou `nom.exe | fragment de ligne de commande`).
 Jamais proposés : services, Windows, Vigie et ses parents, Claude Code / Claude, VS Code, Cursor, Steam, Discord.
 
-**Journal** (en bas du chasseur) — Go récupérés sur 7 jours, coupable n°1, détail des dernières actions
+**Journal** (colonne « Avant de jouer ») — Go récupérés jour par jour sur 7 jours, coupable n°1, détail des dernières actions au survol
 (`%APPDATA%\Vigie\journal.jsonl`, 90 jours conservés).
 
 **Démarrage** (Ctrl+4) — apps lancées avec Windows (registre Run utilisateur / machine / 32 bits, dossiers Démarrage),
@@ -64,9 +64,12 @@ instant ; un clic l'épingle sous les graphiques, même si les processus sont mo
 
 **Performances** — historique CPU, mémoire (engagée, en veille), GPU, disque, réseau ; plus gros consommateurs.
 
-**Avant de jouer** (Ctrl+G) — chasse les fantômes sûrs, met en veille les apps en arrière-plan
+**Avant de jouer** (colonne de droite du chasseur, Ctrl+G ; confirmation avant de lancer) — chasse les fantômes sûrs, met en veille les apps en arrière-plan
 (navigateur, Spotify… ; ni Discord, ni Steam, ni la fenêtre au premier plan), vide la mémoire en veille (admin), passe en
 « Performances élevées » sauf si le plan actif est déjà au maximum (Ultimate…). « Quitter » restaure le plan précédent.
+La colonne montre aussi, pour le dernier jeu suivi, le besoin (pic + 10 %) face à la RAM disponible maintenant et après nettoyage.
+
+**Apparence** (menu ⋯ ou Ctrl+K) — thème sombre, clair ou comme Windows, fond d'image (ou glisser une image sur la fenêtre), opacité du verre jusqu'à 0 %, accent.
 
 ## Raccourcis
 
@@ -146,19 +149,21 @@ processus jetables, aucune fenêtre visible, aucune entrée simulée, rien sur s
 
 ## English
 
-Vigie is a very light Windows task manager written in Rust, with a built-in **ghost RAM hunter**: it finds what is using memory for nothing and lets you reclaim it in one click.
+Vigie is a very light Windows task manager written in Rust, with a built-in **ghost RAM hunter**: it finds what is using memory for nothing and lets you reclaim it.
 
 **Get it:** [⬇ Download Vigie.exe](https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe) and run it. One file, nothing to install. The interface follows your Windows regional format (English or French); you can change it in the ⋯ menu or the command palette (Ctrl+K).
 
 - **Processes:** tree or flat list with CPU, memory, disk, GPU, and open ports. End, suspend, or reprioritize from the right-click menu.
-- **RAM hunter:** forgotten dev servers, orphaned processes, build daemons, hidden background apps, idle Docker containers, and the WSL VM. Safe targets come pre-checked.
+- **RAM hunter:** forgotten dev servers, orphaned processes, build daemons, hidden background apps, idle Docker containers, and the WSL VM. Safe targets come pre-checked; nothing is ended until you confirm.
 - **Kill by port:** press Ctrl+K, type `:3000`, press Enter. No more `EADDRINUSE`.
 - **Project nap:** suspend every process of a project under `C:\Dev` and free its RAM without closing anything, then wake it instantly.
 - **Game mode (Ctrl+G):** ends safe ghosts, trims background apps, and switches to the High performance power plan. Exiting restores everything.
+- **Before gaming:** for your last game, its peak RAM next to what is available now and after cleanup.
+- **Appearance (⋯ menu or Ctrl+K):** dark, light, or match Windows; background image and glass opacity down to 0%.
 - **Flight recorder:** hover a performance graph to see the top five processes at that moment.
 - **Startup apps:** see how much RAM each one uses and turn it off without uninstalling it.
 
-Vigie renders on the CPU, so it never wakes your graphics card while you play. It uses about 35 MB of RAM with the window open and 13 MB when minimized.
+Vigie renders on the CPU, so it never wakes your graphics card while you play. It uses about 37 MB of RAM with the window open and 13 MB when minimized.
 
 Command-line options for other apps (`--avant-jeu`, `--apres-jeu`, `--etat-dev`, `--couper-dev`) are documented [above](#ligne-de-commande-pour-le-launcher); their output is in French.
 

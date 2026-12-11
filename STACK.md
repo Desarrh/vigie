@@ -57,10 +57,10 @@ Le Gestionnaire des tâches de Windows montre ce qui tourne, mais il ne dit pas 
 
 ## 2. Stack
 
-- **Langage** : Rust, édition 2024 (rustc 1.99). Crate `vigie` 0.1.0.
+- **Langage** : Rust, édition 2024 (rustc 1.99). Crate `vigie` 0.2.0.
 - **Socle** :
-  - version : tag `v0.1.6`, features `ui`, `settings`, `crash`, `instance`, `testmode`, sans la feature `images` (incompatible avec `panic = "abort"`) ;
-  - polices : options par défaut du socle (Segoe UI, Consolas, Segoe UI Symbol ; ni gras ni emoji) ;
+  - version : tag `v0.2.2`, features `ui`, `settings`, `crash`, `instance`, `testmode`, `habillage` (qui tire `images`, d'où `panic = "unwind"` depuis la v0.2.0 : une image de fond illisible est rattrapée au lieu d'arrêter Vigie) ;
+  - polices : Segoe UI avec le vrai gras (`bold: true`) et Segoe UI Black (`install_display`) pour le chiffre principal du chasseur ; ni emoji ;
   - surcharge locale : `.cargo/config.toml` (non versionné) remplace le tag par `../socle`, mais seulement quand la copie locale a la même version que celle verrouillée dans `Cargo.lock`.
 - **Interface** : `egui` 0.37, `egui-winit` 0.37 (clipboard, links), `winit` 0.30.13.
 - **Rendu CPU** : `softbuffer` 0.4.8 (présentation GDI), `hdrshot-egui-backend` 0.2.0 (rastériseur logiciel, importé comme `egui_software_backend`), `bytemuck`. Aucun contexte GPU.
@@ -79,7 +79,7 @@ Le Gestionnaire des tâches de Windows montre ce qui tourne, mais il ne dit pas 
   - **Security** : jeton, élévation, privilèges.
 - **Programmes externes**, seulement à la demande : `docker.exe` (si Docker Desktop tourne), `wsl.exe` (`--shutdown`, `--terminate docker-desktop`), `powercfg.exe` (seulement pour recréer un plan « Performances élevées » masqué).
 - **Windows** : développé et utilisé sur Windows 11 (build 26100). Les appels `ntdll` non documentés existent depuis Windows 8.1, mais ils ne sont validés que sur cette machine. En cas d'échec, Vigie se dégrade sans planter : colonne vide, mémoire en veille masquée, toast d'erreur.
-- **Build** : `cargo build --release` en priorité basse. Profil : `lto = "thin"`, `codegen-units = 4`, `strip`, `panic = "abort"`. `build.rs` intègre l'icône, les métadonnées et la ressource `VigieCli` (§5).
+- **Build** : `cargo build --release` en priorité basse. Profil : `lto = "thin"`, `codegen-units = 4`, `strip`, `panic = "unwind"`. `build.rs` intègre l'icône, les métadonnées et la ressource `VigieCli` (§5).
 - **Exe** : `target\release\vigie.exe`, copié dans `dist\Vigie.exe`. Si l'exe est ouvert, il est renommé `Vigie.ancien-HHMMSS.exe` et supprimé à l'installation suivante, une fois libre.
 
 ### Alternatives considérées
@@ -144,15 +144,16 @@ Les compteurs PDH sont créés **après** la première mesure (leur initialisati
 
 ## 4. Direction artistique
 
-Même direction artistique que l'Explorateur, fournie par le socle : thème (19 rôles, sombre et clair), icônes vectorielles, composants (contrôle segmenté, palette, champ d'autocomplétion, toasts, modales). Référence des couleurs : `socle::theme` et `explorateur/STACK.md` §4 (non recopiées ici).
+Depuis la v0.2.0 : **maquette B « Chasse »** (`socle/examples/maquettes_vigie.rs`, `C:\Dev\maquettes\vigie\vigie-b-chasse-*.png`), reprise avec les mêmes nombres (en points ; les PNG sont rendus à 1,25 px par point) et branchée sur les vraies mesures. Habillage du socle (identité `VIGIE`, accent cyan `#4FD1E8` / `#13738A`, arrondi 10, fond uni par défaut).
 
-Ce qui est propre à Vigie :
-- Pas d'onglets. Les quatre vues (Processus, Chasseur, Performances, Démarrage) sont dans le contrôle segmenté, et la barre d'outils est en `chrome`.
-- Cellules du tableau colorées selon la charge (`live`, alpha 0,05 à 0,45).
-- Graphiques en aire (ligne 1,5 px + remplissage alpha 0,22).
-- Interrupteurs personnalisés dans la vue Démarrage.
-- Pas de gras réel : la famille `bold` est un alias de Segoe UI (police grasse non chargée, économie de RAM). Les titres de section sont en MAJUSCULES `muted`.
-- Icônes des exe extraites par le shell (16 px dans la liste, 18 px dans le chasseur et le démarrage).
+- **Deux surfaces de verre** à 20 points du bord : le panneau principal (onglets Processus · Chasseur · Performances · Démarrage soulignés d'un trait d'accent, loupe + Ctrl+K, menu ⋯) et, dans la vue Chasseur à partir de 1100 × 560 points, la colonne « Avant de jouer » (392 points, écart 16). Tout le reste en aplats et filets fins.
+- **Chasseur** (`chasse.rs`) : la réponse d'abord (« X Go récupérables », Segoe UI Black 42), la mémoire physique à l'échelle (tes apps, Windows et services, fantômes, en veille, libre), les coupables groupés par sorte avec leur raison, « sûr » en accent, survol = « Toujours ignorer » / « Détail » (ou le remède direct WSL / Docker), barre d'action avec « Nettoyer la sélection ».
+- **Avant de jouer** : dernier jeu suivi, trois barres sur une même échelle (besoin = pic + 10 %, disponible maintenant, après nettoyage des sûrs), les quatre étapes du mode jeu avec leurs vrais chiffres (un clic les inclut ou les exclut), le bouton du mode jeu, le journal des 7 derniers jours en barres.
+- **Sûreté** : « Nettoyer », les remèdes WSL / Docker, « Nettoyer les fantômes sûrs » (Ctrl+K) et le mode jeu (bouton et Ctrl+G) ouvrent **toujours** une confirmation qui liste les cibles (test `nettoyer_demande_confirmation`).
+- Textes courts : les explications sont dans les infobulles (règles « sûr », descendants, « Quitter », sources du Démarrage).
+- Autres vues : dans le panneau de verre, sans fonds propres (volet latéral et détails séparés par des filets), barre d'état en bas.
+- Apparence (menu ⋯ ou Ctrl+K) : thème Sombre / Clair / Comme Windows, fond (uni, image, dossier, fond Windows, Spotlight), opacité du verre jusqu'à 0 %, accent. Déposer une image sur la fenêtre en fait le fond. L'ancien réglage `dark` est converti une fois en thème.
+- Cellules du tableau colorées selon la charge (`live`, alpha 0,05 à 0,45) ; graphiques en aire (ligne 1,5 px + remplissage alpha 0,22) ; icônes des exe extraites par le shell.
 - Logo : `assets/make_icon.py` (carré crème, courbe d'activité bleue, point orange).
 
 ## 5. Conventions
@@ -205,10 +206,12 @@ Les tests écrivent leurs données sous `C:\Dev\vigie\target\` avec `VIGIE_DATA_
 
 | Variable / option | Effet |
 |---|---|
-| `--test-hors-ecran` | Fenêtre réelle mais invisible (opacité 0), sans focus, hors de la barre des tâches, en priorité basse (socle) |
+| `--test-hors-ecran` | Fenêtre réelle mais invisible (opacité 0), sans focus, hors de la barre des tâches, en priorité basse (socle) ; sans `VIGIE_DATA_DIR`, données dans `%TEMP%\VigieTest` |
 | `VIGIE_TEST_REDUIT=1` | Avec `--test-hors-ecran` : fenêtre réduite sans activation (régime arrière-plan) |
 | `VIGIE_DATA_DIR=dossier` | Réglages et fichiers de données dans ce dossier |
-| `VIGIE_CAPTURE=x.png` | Rendu de l'interface en mémoire, sans fenêtre, enregistré en PNG |
+| `VIGIE_CAPTURE=x.png` | Rendu de l'interface en mémoire, sans fenêtre, enregistré en PNG (cache des fonds : `%LOCALAPPDATA%\VigieTest`) |
+| `VIGIE_PPP=1.25`, `VIGIE_SURVOL=x,y` | Pour la capture : pixels par point (cadrage des maquettes : `VIGIE_SIZE=1600x1000 VIGIE_PPP=1.25`), pointeur posé dans egui pour montrer un survol |
+| `VIGIE_TRACE_IMAGES=1` | Écrit sur stderr le nombre d'images dessinées toutes les 10 s |
 | `VIGIE_VIEW`, `VIGIE_SELECT`, `VIGIE_PALETTE`, `VIGIE_GAME=1`, `VIGIE_BB=1`, `VIGIE_SIZE=LxH` | Pour la capture : vue, processus sélectionné, palette ouverte (et pré-remplie), fenêtre du mode jeu, boîte noire épinglée, taille |
 | `VIGIE_DUMP=nom.exe` | Pour la capture : détail des processus de ce nom et des fantômes dans `x.png.txt` |
 | `VIGIE_TRACE_DEMARRAGE=1` | Écrit sur stderr le temps jusqu'à la première image avec des données |
@@ -246,7 +249,17 @@ Objectifs de DIRECTION.md §2 :
 - **Réponse à une frappe en moins d'une image** : une image coûte 3 à 5 ms à 1240×780 (barre d'état, « image … ms »). Non mesuré en 4K.
 - **Mesure** : 7 à 30 ms selon la charge (lecture noyau 3 à 8 ms, PDH ~2,6 ms), sur le thread de mesure.
 
-Exe : ~5,9 Mo. La police emoji, retirée depuis le socle v0.1.3, coûtait 13 Mo.
+**v0.2.0 (habillage, maquette « Chasse »)**, même méthode avant / après (fenêtre de test invisible, 3 essais, médiane, 10 s de chauffe puis 30 s, machine chargée par d'autres compilations) :
+
+| | v0.1.1 | v0.2.0 |
+|---|---|---|
+| Première image avec données | 132 ms | 100 ms |
+| CPU au repos (30 s, vue Processus) | 844 ms | 703 ms |
+| Images au repos | une par mesure | une par mesure (10 par 10 s, `VIGIE_TRACE_IMAGES`) |
+| RAM privée | 34,3 Mo | 36,9 Mo |
+| Exe | 6,13 Mo | 10,55 Mo (`images` + `panic = "unwind"`) |
+
+Exe : ~10,6 Mo depuis la v0.2.0 (~5,9 Mo avant). La police emoji, retirée depuis le socle v0.1.3, coûtait 13 Mo.
 
 ## 8. Intégrations
 

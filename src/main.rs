@@ -2,6 +2,7 @@
 #![allow(deprecated)]
 
 mod app;
+mod chasse;
 mod cli;
 mod docker;
 mod hunter;
@@ -67,19 +68,24 @@ impl Runner {
         let mut raw = gfx.egui.take_egui_input(&gfx.window);
         socle::testmode::prepare_input(&mut raw); // sans effet hors mode test
         let out = self.ctx.run_ui(raw, |ui| {
+            app.debut_image(ui.ctx());
             app.tick();
             app.handle_keys(ui.ctx());
             app.draw(ui);
             app.apply_actions();
+            app.garder_apparence();
         });
+        if trace_images() {
+            app.images += 1;
+        }
         gfx.egui.handle_platform_output(&gfx.window, out.platform_output);
         let prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         if gfx.surface.resize(w, h).is_err() {
             return;
         }
         let Ok(mut buf) = gfx.surface.buffer_mut() else { return };
-        let bg = app.pal.bg;
-        buf.fill(((bg.r() as u32) << 16) | ((bg.g() as u32) << 8) | bg.b() as u32);
+        // fond (uni, ou image floutée et verre sous les panneaux), puis egui par-dessus
+        app.hab.composer(&self.ctx, &mut buf, w.get() as usize, h.get() as usize);
         {
             let px: &mut [[u8; 4]] = bytemuck::cast_slice_mut(&mut buf[..]);
             let mut target = BufferMutRef::new(px, w.get() as usize, h.get() as usize);
@@ -87,6 +93,15 @@ impl Runner {
         }
         let _ = buf.present();
         app.last_frame_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        if trace_images() {
+            if let Some(d) = DEPART.get() {
+                let s = d.elapsed().as_secs();
+                if s / 10 != app.images_dix {
+                    app.images_dix = s / 10;
+                    eprintln!("images : {} a {} s", app.images, s);
+                }
+            }
+        }
         // mesure du démarrage (tools/mesure.ps1) : première image avec des données, une seule fois
         if app.snap.is_some() && std::env::var_os("VIGIE_TRACE_DEMARRAGE").is_some() {
             if let Some(d) = DEPART.get() {
@@ -118,7 +133,8 @@ impl ApplicationHandler<UserEvent> for Runner {
         if self.gfx.is_some() {
             return;
         }
-        let (w, h) = self.settings.as_ref().and_then(|s| s.window).unwrap_or((1240.0, 780.0));
+        // 1280 × 800 : le cadrage de la maquette « Chasse » (chasseur + colonne « Avant de jouer »)
+        let (w, h) = self.settings.as_ref().and_then(|s| s.window).unwrap_or((1280.0, 800.0));
         let attrs = Window::default_attributes()
             .with_title("Vigie")
             .with_inner_size(LogicalSize::new(w.max(820.0), h.max(500.0)))
@@ -305,39 +321,52 @@ fn capture_offscreen(path: &str) -> i32 {
     let (w, h) = std::env::var("VIGIE_SIZE")
         .ok()
         .and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))))
-        .unwrap_or((1240, 780));
+        .unwrap_or((1280, 800));
+    // VIGIE_PPP=1.25 : pixels par point (la maquette est rendue à 1,25 : 1600 × 1000 px = 1280 × 800 points)
+    let ppp: f32 = std::env::var("VIGIE_PPP").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let ctx = egui::Context::default();
+    ctx.set_zoom_factor(ppp);
     let settings = app::Settings::load();
     init_langue(&settings.langue);
     let mut app = app::App::new(&ctx, settings);
     let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Bgra);
-    let mut px: Vec<[u8; 4]> = vec![[0; 4]; w * h];
+    let mut px32: Vec<u32> = vec![0; w * h];
     let t0 = Instant::now();
     loop {
-        let raw = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32))),
+        let mut raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32 / ppp, h as f32 / ppp))),
             time: Some(t0.elapsed().as_secs_f64()),
             focused: false,
             ..Default::default()
         };
+        // VIGIE_SURVOL=x,y (points) : pointeur posé dans egui (aucune souris Windows), pour montrer un survol
+        if let Some((x, y)) = std::env::var("VIGIE_SURVOL").ok().and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))) {
+            raw.events.push(egui::Event::PointerMoved(egui::pos2(x, y)));
+        }
         let out = ctx.run_ui(raw, |ui| {
+            app.debut_image(ui.ctx());
             app.tick();
             app.draw(ui);
             app.apply_actions();
         });
         let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
-        let bg = app.pal.bg;
-        px.fill([bg.b(), bg.g(), bg.r(), 255]);
+        app.hab.composer(&ctx, &mut px32, w, h);
         {
-            let mut target = BufferMutRef::new(&mut px, w, h);
+            let px: &mut [[u8; 4]] = bytemuck::cast_slice_mut(&mut px32);
+            let mut target = BufferMutRef::new(px, w, h);
             renderer.render(&mut target, &prims, &out.textures_delta, out.pixels_per_point);
         }
-        let ready = app.hist.cpu.0.len() >= 4 && !app.rows_dirty;
+        let fond_pret = app.hab.fond_actif().source.est_uni() || app.hab.calques().is_some();
+        let ready = app.hist.cpu.0.len() >= 4 && !app.rows_dirty && fond_pret;
+        if std::env::var_os("VIGIE_CAPTURE_TRACE").is_some() {
+            eprintln!("{:.1} s : mesures {} lignes à refaire {} fond {}", t0.elapsed().as_secs_f32(), app.hist.cpu.0.len(), app.rows_dirty, fond_pret);
+        }
         if ready || t0.elapsed() > Duration::from_secs(20) {
             break;
         }
         std::thread::sleep(Duration::from_millis(150));
     }
+    let px: &[[u8; 4]] = bytemuck::cast_slice(&px32);
     let rgba: Vec<u8> = px.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
     let _ = image::save_buffer(path, &rgba, w as u32, h as u32, image::ColorType::Rgba8);
     if let Some(s) = &app.snap {
@@ -374,6 +403,13 @@ fn anglais_complet() {
     socle::i18n::check(en).unwrap();
     let manque = socle::i18n::missing(std::path::Path::new("src"), en);
     assert!(manque.is_empty(), "textes sans anglais : {manque:#?}");
+}
+
+/// `VIGIE_TRACE_IMAGES=1` : compte les images dessinées (écrit sur stderr toutes les 10 s), pour
+/// vérifier qu'au repos l'interface ne dessine qu'une image par mesure.
+fn trace_images() -> bool {
+    static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *T.get_or_init(|| std::env::var_os("VIGIE_TRACE_IMAGES").is_some())
 }
 
 /// Instant du lancement (mesure « fenêtre utilisable en moins de 300 ms », DIRECTION.md).

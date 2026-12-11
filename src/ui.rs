@@ -1,9 +1,10 @@
 //! Dessin de l'interface (mêmes composants que l'Explorateur : barre d'outils, volet latéral,
 //! liste virtualisée, barre d'état, palette, fenêtres modales).
 use crate::app::{human_bytes, human_rate, pct, pct_int, Action, App, Col, Confirm, Hist, View};
-use crate::hunter::{self, Fix, Kind};
+use crate::chasse;
+use crate::hunter;
 use crate::sampler::{Key, Proc};
-use crate::sys::{self, Prio};
+use crate::sys::Prio;
 use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui};
 use socle::icons::{self, Icon, Look};
 use socle::tr;
@@ -104,90 +105,134 @@ impl App {
             self.rebuild_rows();
         }
         let p = self.pal;
-        self.draw_toolbar(ui);
-        self.draw_status(ui);
-        self.draw_sidebar(ui);
+        let s = ui.max_rect();
+        // maquette « Chasse » : panneau principal + colonne « Avant de jouer » (vue Chasseur, fenêtre assez grande)
+        let jeu = self.s.view == View::Hunter && s.width() >= 1100.0 && s.height() >= 560.0;
+        let m = if jeu {
+            Rect::from_min_max(s.min + vec2(20.0, 20.0), pos2(s.right() - 20.0 - chasse::COL_JEU - chasse::ECART, s.bottom() - 20.0))
+        } else {
+            s.shrink(20.0)
+        };
+        chasse::verre(ui, &self.hab, m, chasse::ARRONDI);
+        let haut = self.draw_tabs(ui, m, jeu);
+        let content = Rect::from_min_max(pos2(m.left(), haut), m.max);
+        let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(content).layout(Layout::top_down(Align::Min)));
+        cu.set_clip_rect(content.intersect(ui.clip_rect()));
         let view = self.s.view;
-        if view == View::Procs && self.s.details && self.cursor.is_some() {
-            egui::Panel::right("details")
-                .resizable(true)
-                .default_size(330.0)
-                .min_size(260.0)
-                .frame(Frame::new().fill(p.side).inner_margin(Margin::same(14)))
-                .show(ui, |ui| self.draw_details(ui));
+        if view == View::Hunter {
+            self.draw_hunter(&mut cu, m);
+        } else {
+            self.draw_status(&mut cu);
+            if view == View::Procs {
+                self.draw_sidebar(&mut cu);
+                if self.s.details && self.cursor.is_some() {
+                    egui::Panel::right("details")
+                        .resizable(true)
+                        .default_size(330.0)
+                        .min_size(260.0)
+                        .frame(Frame::NONE.inner_margin(Margin::same(14)))
+                        .show(&mut cu, |ui| self.draw_details(ui));
+                }
+            }
+            egui::CentralPanel::default().frame(Frame::NONE).show(&mut cu, |ui| match view {
+                View::Procs => self.draw_procs(ui),
+                View::Perf => self.draw_perf(ui),
+                _ => self.draw_startup(ui),
+            });
         }
-        egui::CentralPanel::default().frame(Frame::new().fill(p.surface)).show(ui, |ui| match view {
-            View::Procs => self.draw_procs(ui),
-            View::Hunter => self.draw_hunter(ui),
-            View::Perf => self.draw_perf(ui),
-            View::Startup => self.draw_startup(ui),
-        });
+        if jeu {
+            let rp = Rect::from_min_max(pos2(m.right() + chasse::ECART, s.top() + 20.0), s.max - vec2(20.0, 20.0));
+            chasse::verre(ui, &self.hab, rp, chasse::ARRONDI);
+            self.draw_avant_jeu(ui, rp);
+        }
+        let _ = p;
         self.draw_confirm(ui);
-        self.draw_game(ui);
         self.draw_palette(ui);
         self.draw_help(ui);
+        self.draw_apparence(ui);
+        // déposer une image sur la fenêtre en fait le fond (dans Vigie, déposer n'a pas d'autre sens)
+        if !self.apparence_ouverte && self.hab.gerer_depot(ui.ctx()) {
+            self.pal = *self.hab.palette();
+        }
     }
 
-    // ---------- Barre d'outils ----------
-    fn draw_toolbar(&mut self, ui: &mut Ui) {
+    // ---------- Onglets (maquette « Chasse ») ----------
+    /// Ligne d'onglets en haut du panneau principal ; renvoie le bas de la ligne.
+    fn draw_tabs(&mut self, ui: &mut Ui, m: Rect, jeu: bool) -> f32 {
+        use chasse::{f, fb, hl, icone, texte};
         let p = self.pal;
-        let ghost_ram: u64 = self.ghosts.iter().map(|g| g.ram).sum();
-        egui::Panel::top("toolbar").frame(Frame::new().fill(p.chrome).inner_margin(Margin::symmetric(12, 8))).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                // vues, en contrôle segmenté (socle)
-                let hunt = if self.ghosts.is_empty() { tr!("Chasseur").to_string() } else { tr!("Chasseur · {s}", s = human_bytes(ghost_ram)) };
-                let views = [View::Procs, View::Hunter, View::Perf, View::Startup];
-                let mut cur = views.iter().position(|v| *v == self.s.view).unwrap_or(0);
-                if socle::ui::segmented(
-                    ui,
-                    &p,
-                    &mut cur,
-                    &[(Some(Icon::ListView), tr!("Processus")), (Some(Icon::Ghost), hunt.as_str()), (Some(Icon::Chart), tr!("Performances")), (Some(Icon::Power), tr!("Démarrage"))],
-                ) {
-                    self.s.view = views[cur];
-                }
-                if self.s.view == View::Procs {
-                    ui.add_space(6.0);
-                    self.draw_search(ui);
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let theme_icon = if self.s.dark { Icon::Sun } else { Icon::Moon };
-                    if icons::button(ui, theme_icon, 32.0, Look::tool(&p), if self.s.dark { tr!("Thème clair") } else { tr!("Thème sombre") }).clicked() {
-                        let d = !self.s.dark;
-                        self.set_dark(d);
-                    }
-                    self.draw_more_menu(ui);
-                    if self.game_active {
-                        if icons::wide(ui, Icon::Gamepad, tr!("Mode jeu actif · Quitter"), "", 210.0, Some((p.live, p.on_accent)), &p)
-                            .on_hover_text(tr!("Restaure le plan d’alimentation et réveille les apps mises en veille"))
-                            .clicked()
-                        {
-                            self.actions.push(Action::GameExit);
-                        }
-                    } else if icons::wide(ui, Icon::Gamepad, tr!("Avant de jouer"), "", 158.0, Some((p.accent, p.on_accent)), &p)
-                        .on_hover_text(tr!("Chasse les fantômes sûrs, met en veille les apps en fond, plan Performances élevées (Ctrl+G)"))
-                        .clicked()
-                    {
-                        self.actions.push(Action::GameMode);
-                    }
-                    if self.s.view == View::Procs {
-                        let tree = self.s.tree;
-                        let look = |on: bool| if on { Look::active(&p) } else { Look::tool(&p) };
-                        if icons::button(ui, Icon::ListView, 32.0, look(!tree), tr!("Liste à plat (Ctrl+T)")).clicked() {
-                            self.s.tree = false;
-                            self.rows_dirty = true;
-                        }
-                        if icons::button(ui, Icon::Tree, 32.0, look(tree), tr!("Arbre parent / enfants (Ctrl+T)")).clicked() {
-                            self.s.tree = true;
-                            self.rows_dirty = true;
-                        }
-                    }
-                });
-            });
-        });
+        let (x0, x1) = (m.left() + 24.0, m.right() - 24.0);
+        let ny = m.top() + 26.0;
+        let mut x = x0;
+        for (v, t, k) in [(View::Procs, tr!("Processus"), "Ctrl+1"), (View::Hunter, tr!("Chasseur"), "Ctrl+2"), (View::Perf, tr!("Performances"), "Ctrl+3"), (View::Startup, tr!("Démarrage"), "Ctrl+4")] {
+            let actif = self.s.view == v;
+            let w = ui.painter().layout_no_wrap(t.to_string(), if actif { fb(13.0) } else { f(13.0) }, p.text).size();
+            let hit = Rect::from_min_max(pos2(x - 8.0, m.top() + 4.0), pos2(x + w.x + 8.0, ny + 16.0));
+            let survol = ui.rect_contains_pointer(hit);
+            let g = ui.painter().layout_no_wrap(t.to_string(), if actif { fb(13.0) } else { f(13.0) }, if actif || survol { p.text } else { p.muted });
+            ui.painter().galley(pos2(x, ny - g.size().y / 2.0), g, p.text);
+            if actif {
+                ui.painter().rect_filled(Rect::from_min_max(pos2(x, ny + 14.0), pos2(x + w.x, ny + 16.0)), CornerRadius::ZERO, p.accent);
+            }
+            if ui.interact(hit, ui.id().with(("vue", k)), Sense::click()).on_hover_text(k).clicked() {
+                self.s.view = v;
+            }
+            x += w.x + 24.0;
+        }
+        // à droite : palette (loupe + Ctrl+K), menu, et le mode jeu quand sa colonne n'est pas affichée
+        let ck = texte(ui, pos2(x1, ny), Align2::RIGHT_CENTER, "Ctrl+K", f(11.5), p.muted);
+        let zk = Rect::from_min_max(pos2(x1 - 52.0 - 10.0, ny - 12.0), pos2(ck.right() + 4.0, ny + 12.0));
+        let rk = ui.interact(zk, ui.id().with("palette"), Sense::click());
+        icone(ui, pos2(x1 - 52.0, ny), 15.0, Icon::Search, if rk.hovered() { p.text } else { p.muted });
+        if rk.on_hover_text(tr!("Palette de commandes")).clicked() {
+            self.palette.open();
+        }
+        let mut xr = x1 - 52.0 - 10.0 - 18.0;
+        let bouton = |ui: &mut Ui, xc: f32, icon: Icon, c: Option<Color32>, tip: &str| -> egui::Response {
+            let r = Rect::from_center_size(pos2(xc, ny), vec2(28.0, 28.0));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+            let mut look = Look::tool(&p);
+            if let Some(c) = c {
+                look.fg = c;
+            }
+            icons::button(&mut child, icon, 28.0, look, tip)
+        };
+        let more = bouton(ui, xr, Icon::More, None, tr!("Plus d’options"));
+        self.draw_more_menu(&more);
+        xr -= 32.0;
+        if !jeu {
+            let (c, tip) = if self.game_active { (Some(p.live), tr!("Mode jeu actif · Quitter")) } else { (None, tr!("Avant de jouer (Ctrl+G)")) };
+            if bouton(ui, xr, Icon::Gamepad, c, tip).clicked() {
+                self.actions.push(if self.game_active { Action::GameExit } else { Action::GameMode });
+            }
+            xr -= 32.0;
+        }
+        if self.s.view == View::Procs {
+            let tree = self.s.tree;
+            let look_c = |on: bool| if on { Some(p.accent) } else { None };
+            if bouton(ui, xr, Icon::Tree, look_c(tree), tr!("Arbre parent / enfants (Ctrl+T)")).clicked() {
+                self.s.tree = true;
+                self.rows_dirty = true;
+            }
+            xr -= 30.0;
+            if bouton(ui, xr, Icon::ListView, look_c(!tree), tr!("Liste à plat (Ctrl+T)")).clicked() {
+                self.s.tree = false;
+                self.rows_dirty = true;
+            }
+            xr -= 22.0;
+            // recherche, entre les onglets et les boutons
+            let largeur = (xr - x - 8.0).min(300.0);
+            if largeur > 120.0 {
+                let r = Rect::from_min_max(pos2(x, ny - 15.0), pos2(x + largeur, ny + 15.0));
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(Layout::left_to_right(Align::Center)));
+                self.draw_search(&mut child, largeur);
+            }
+        }
+        hl(ui, m.left(), m.right(), ny + 16.0, p.border);
+        ny + 16.5
     }
 
-    fn draw_search(&mut self, ui: &mut Ui) {
+    fn draw_search(&mut self, ui: &mut Ui, largeur: f32) {
         let p = self.pal;
         let id = egui::Id::new("search");
         if self.focus_search {
@@ -196,7 +241,7 @@ impl App {
         }
         let before = self.filter.clone();
         // Autocomplétion floue (socle) : historique + noms, descriptions et ports en cours
-        let r = socle::ui::autocomplete_field(ui, &p, id, &mut self.search_field, &self.search_ac, &mut self.filter, tr!("Rechercher — nom, PID, :port (Ctrl+F)"), 280.0);
+        let r = socle::ui::autocomplete_field(ui, &p, id, &mut self.search_field, &self.search_ac, &mut self.filter, tr!("Rechercher — nom, PID, :port (Ctrl+F)"), largeur);
         if self.filter != before {
             self.rows_dirty = true;
         }
@@ -225,15 +270,28 @@ impl App {
         }
     }
 
-    fn draw_more_menu(&mut self, ui: &mut Ui) {
+    fn draw_more_menu(&mut self, more: &egui::Response) {
         let p = self.pal;
-        let more = icons::button(ui, Icon::More, 32.0, Look::tool(&p), tr!("Plus d’options"));
-        egui::Popup::menu(&more).show(|ui| {
+        egui::Popup::menu(more).show(|ui| {
             ui.set_min_width(300.0);
             if ui.button(tr!("Palette de commandes…   Ctrl+K")).clicked() {
                 self.palette.open();
                 ui.close();
             }
+            if ui.button(tr!("Apparence…")).clicked() {
+                self.apparence_ouverte = true;
+                ui.close();
+            }
+            ui.menu_button(tr!("Liste blanche ({c})", c = self.s.whitelist.len()), |ui| {
+                if self.s.whitelist.is_empty() {
+                    ui.label(RichText::new(tr!("Vide")).color(p.muted));
+                }
+                for r in self.s.whitelist.clone() {
+                    if ui.button(format!("{r}  ×")).on_hover_text(tr!("Retirer de la liste blanche")).clicked() {
+                        self.actions.push(Action::Unwhitelist(r));
+                    }
+                }
+            });
             ui.separator();
             ui.label(RichText::new(tr!("Rafraîchissement")).color(p.muted).size(12.0));
             ui.horizontal(|ui| {
@@ -300,7 +358,7 @@ impl App {
             .default_size(self.s.side_w)
             .min_size(180.0)
             .max_size(320.0)
-            .frame(Frame::new().fill(p.side).inner_margin(Margin::symmetric(10, 14)))
+            .frame(Frame::NONE.inner_margin(Margin::symmetric(12, 14)))
             .show(ui, |ui| {
                 self.s.side_w = ui.available_width() + 20.0;
                 let Some(snap) = self.snap.clone() else {
@@ -398,7 +456,7 @@ impl App {
     // ---------- Barre d'état ----------
     fn draw_status(&mut self, ui: &mut Ui) {
         let p = self.pal;
-        egui::Panel::bottom("status").frame(Frame::new().fill(p.chrome).inner_margin(Margin::symmetric(14, 5))).show(ui, |ui| {
+        egui::Panel::bottom("status").frame(Frame::NONE.inner_margin(Margin::symmetric(24, 6))).show(ui, |ui| {
             ui.horizontal(|ui| {
                 if let Some(snap) = &self.snap {
                     let t = &snap.totals;
@@ -939,171 +997,6 @@ impl App {
         self.actions.extend(acts);
     }
 
-    // ---------- Chasseur ----------
-    fn draw_hunter(&mut self, ui: &mut Ui) {
-        let p = self.pal;
-        let mut acts = Vec::new();
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            Frame::new().inner_margin(Margin::symmetric(24, 18)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let total: u64 = self.ghosts.iter().map(|g| g.ram).sum();
-                let sel: Vec<Key> = self.ghosts.iter().filter(|g| self.checked.get(&g.key).copied().unwrap_or(false)).map(|g| g.key).collect();
-                let sel_ram: u64 = self.ghosts.iter().filter(|g| sel.contains(&g.key)).map(|g| g.ram).sum();
-                // carte principale
-                Frame::new().fill(p.side).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(18)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            if self.ghosts.is_empty() {
-                                ui.horizontal(|ui| {
-                                    let (r, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
-                                    icons::paint(ui.painter(), r, Icon::Ghost, p.add);
-                                    ui.label(RichText::new(tr!("Aucun fantôme")).size(26.0).strong().color(p.add));
-                                });
-                                ui.label(RichText::new(tr!("Rien ne tourne pour rien : pas de serveur de dev oublié, d’orphelin ni d’app cachée gourmande.")).color(p.muted));
-                            } else {
-                                ui.label(RichText::new(tr!("{s} récupérables", s = human_bytes(total))).size(28.0).strong().color(p.live));
-                                ui.label(
-                                    RichText::new(tr!("{n} fantôme(s) · les cibles sûres sont pré-cochées, le reste est à vérifier|{n} fantôme(s) · les cibles sûres sont pré-cochées, le reste est à vérifier", n = self.ghosts.len()))
-                                    .color(p.muted),
-                                );
-                            }
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if icons::wide(ui, Icon::Gamepad, tr!("Avant de jouer"), "Ctrl+G", 200.0, None, &p).clicked() {
-                                acts.push(Action::GameMode);
-                            }
-                            let label = tr!("Nettoyer la sélection · {s}", s = human_bytes(sel_ram));
-                            let w = 70.0 + label.chars().count() as f32 * 7.4;
-                            if ui
-                                .add_enabled_ui(!sel.is_empty(), |ui| icons::wide(ui, Icon::Broom, &label, "", w, Some((p.accent, p.on_accent)), &p))
-                                .inner
-                                .on_hover_text(tr!("Termine chaque processus coché avec ses descendants"))
-                                .clicked()
-                            {
-                                acts.push(Action::Clean(sel.clone()));
-                            }
-                        });
-                    });
-                });
-                ui.add_space(12.0);
-                for kind in Kind::ORDER {
-                    let list: Vec<crate::hunter::Ghost> = self.ghosts.iter().filter(|g| g.kind == kind).cloned().collect();
-                    if list.is_empty() {
-                        continue;
-                    }
-                    let sum: u64 = list.iter().map(|g| g.ram).sum();
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                        icons::paint(ui.painter(), r, kind.icon(), p.muted);
-                        ui.label(RichText::new(kind.label().to_uppercase()).size(11.5).color(p.muted).strong());
-                        ui.label(RichText::new(human_bytes(sum)).size(11.5).color(p.muted));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let all = list.iter().all(|g| self.checked.get(&g.key).copied().unwrap_or(false));
-                            if ui.add(egui::Button::new(RichText::new(if all { tr!("tout décocher") } else { tr!("tout cocher") }).size(11.5).color(p.accent)).frame(false)).clicked() {
-                                for g in &list {
-                                    self.checked.insert(g.key, !all);
-                                }
-                            }
-                        });
-                    });
-                    for g in &list {
-                        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::click());
-                        let on = self.checked.get(&g.key).copied().unwrap_or(false);
-                        let bg = if on { p.sel_bg } else if r.hovered() { p.hover_bg } else { Color32::TRANSPARENT };
-                        ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
-                        // case
-                        let cb = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(16.0, 16.0));
-                        ui.painter().rect(cb, CornerRadius::same(4), if on { p.accent } else { p.code }, Stroke::new(1.0, if on { p.accent } else { p.border }), egui::StrokeKind::Inside);
-                        if on {
-                            icons::paint(ui.painter(), cb.shrink(2.0), Icon::Check, p.on_accent);
-                        }
-                        let mut x = rect.left() + 40.0;
-                        if let Some(path) = self.proc(g.key).and_then(|pr| pr.path.clone()) {
-                            if let Some(tex) = self.icon(&path).and_then(|e| e.tex.clone()) {
-                                ui.painter().image(tex.id(), Rect::from_center_size(pos2(x + 9.0, rect.center().y), vec2(18.0, 18.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                            }
-                        }
-                        x += 28.0;
-                        let right_w = 330.0;
-                        let maxw = rect.right() - right_w - x;
-                        let top = Rect::from_min_max(pos2(x, rect.top() + 4.0), pos2(rect.right(), rect.center().y + 2.0));
-                        let bot = Rect::from_min_max(pos2(x, rect.center().y), pos2(rect.right(), rect.bottom() - 4.0));
-                        let title = if g.count > 1 { format!("{}  ·  {}", g.name, tr!("{n} processus|{n} processus", n = g.count)) } else { g.name.clone() };
-                        let w = text_left(ui, top, x, &title, FontId::proportional(14.0), p.text, maxw);
-                        if g.safe {
-                            let br = Rect::from_min_size(pos2(x + w + 8.0, top.center().y - 8.0), vec2(36.0, 16.0));
-                            ui.painter().rect_filled(br, CornerRadius::same(8), p.add_bg);
-                            ui.painter().text(br.center(), Align2::CENTER_CENTER, tr!("sûr"), FontId::proportional(10.5), p.add);
-                        }
-                        text_left(ui, bot, x, &g.reason, FontId::proportional(12.0), p.muted, maxw);
-                        ui.painter().text(pos2(rect.right() - 250.0, rect.center().y), Align2::RIGHT_CENTER, human_bytes(g.ram), FontId::proportional(15.0), p.live);
-                        // boutons
-                        let b1 = Rect::from_min_size(pos2(rect.right() - 236.0, rect.center().y - 14.0), vec2(120.0, 28.0));
-                        let b2 = Rect::from_min_size(pos2(rect.right() - 110.0, rect.center().y - 14.0), vec2(100.0, 28.0));
-                        let r1 = ui.put(b1, egui::Button::new(RichText::new(tr!("Toujours ignorer")).size(12.0)));
-                        let r1 = r1.on_hover_text(tr!("Liste blanche : « {x} »", x = g.rule));
-                        if r1.clicked() {
-                            acts.push(Action::Whitelist(g.rule.clone()));
-                        }
-                        let (label, direct) = match &g.fix {
-                            Fix::WslShutdown => (tr!("Arrêter WSL"), true),
-                            Fix::DockerStop(_) => ("docker stop", true),
-                            Fix::DockerQuit => (tr!("Quitter Docker"), true),
-                            Fix::KillTree => (tr!("Voir"), false),
-                        };
-                        let r2 = ui.put(b2, egui::Button::new(RichText::new(label).size(12.0)));
-                        if r2.clicked() {
-                            if direct {
-                                acts.push(Action::Clean(vec![g.key]));
-                            } else {
-                                acts.push(Action::Select(g.key));
-                            }
-                        }
-                        let r = r.on_hover_ui(|ui| {
-                            ui.set_max_width(480.0);
-                            ui.label(RichText::new(&g.reason).strong());
-                            if let Some(c) = &g.cmd {
-                                ui.label(RichText::new(c).monospace().size(11.0).color(p.muted));
-                            }
-                        });
-                        if r.clicked() {
-                            self.checked.insert(g.key, !on);
-                        }
-                    }
-                }
-                ui.add_space(18.0);
-                self.draw_games(ui);
-                self.draw_journal(ui);
-                ui.add_space(10.0);
-                egui::CollapsingHeader::new(RichText::new(tr!("Liste blanche ({c})", c = self.s.whitelist.len())).color(p.muted)).id_salt("wl").show(ui, |ui| {
-                    if self.s.whitelist.is_empty() {
-                        ui.label(RichText::new(tr!("Vide. « Toujours ignorer » ajoute un processus ici (par nom, ou nom | fragment de ligne de commande).")).color(p.muted).size(12.0));
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        for r in self.s.whitelist.clone() {
-                            if ui.button(format!("{r}  ×")).on_hover_text(tr!("Retirer de la liste blanche")).clicked() {
-                                acts.push(Action::Unwhitelist(r));
-                            }
-                        }
-                    });
-                });
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!(
-                        "{} {}",
-                        tr!("Règles : seuls tes processus (pas les services ni Windows) sont examinés. Claude Code, VS Code, Steam, Discord et l’explorateur ne sont jamais proposés."),
-                        tr!("« Sûr » : orphelin ou démon conçu pour se relancer, inactif depuis plusieurs minutes.")
-                    ))
-                    .size(11.5)
-                    .color(p.muted),
-                );
-            });
-        });
-        self.actions.extend(acts);
-    }
-
     // ---------- Performances ----------
     fn draw_perf(&mut self, ui: &mut Ui) {
         let p = self.pal;
@@ -1266,139 +1159,149 @@ impl App {
 
     // ---------- Modales ----------
     fn draw_confirm(&mut self, ui: &mut Ui) {
-        let Some(Confirm::Kill { keys, tree, names }) = &self.confirm else { return };
         let p = self.pal;
-        let (keys, tree, names) = (keys.clone(), *tree, names.clone());
-        let mut answer = None;
         let ctx = ui.ctx().clone();
-        let title = if tree { tr!("Terminer l’arborescence ?") } else { tr!("Terminer ?") };
-        egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
-            ui.set_max_width(420.0);
-            ui.label(&names);
-            ui.label(
-                RichText::new(if tree { tr!("Le processus et tous ses descendants seront arrêtés. Les données non enregistrées seront perdues.") } else { tr!("Les données non enregistrées seront perdues.") })
-                    .color(p.muted)
-                    .size(12.0),
-            );
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr!("Terminer   Entrée")).color(Color32::WHITE).strong()).fill(p.del)).clicked() {
-                    answer = Some(true);
-                }
-                if ui.button(tr!("Annuler   Échap")).clicked() {
-                    answer = Some(false);
-                }
-                let mut ask = self.s.confirm_kill;
-                if ui.checkbox(&mut ask, tr!("Toujours demander")).changed() {
-                    self.s.confirm_kill = ask;
-                }
-            });
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                answer = Some(false);
+        let mut answer = None;
+        match &self.confirm {
+            None => return,
+            Some(Confirm::Kill { keys, tree, names }) => {
+                let (tree, names) = (*tree, names.clone());
+                let title = if tree { tr!("Terminer l’arborescence ?") } else { tr!("Terminer ?") };
+                egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
+                    ui.set_max_width(420.0);
+                    ui.label(&names);
+                    ui.label(
+                        RichText::new(if tree { tr!("Le processus et tous ses descendants seront arrêtés. Les données non enregistrées seront perdues.") } else { tr!("Les données non enregistrées seront perdues.") })
+                            .color(p.muted)
+                            .size(12.0),
+                    );
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new(RichText::new(tr!("Terminer   Entrée")).color(Color32::WHITE).strong()).fill(p.del)).clicked() {
+                            answer = Some(true);
+                        }
+                        if ui.button(tr!("Annuler   Échap")).clicked() {
+                            answer = Some(false);
+                        }
+                        let mut ask = self.s.confirm_kill;
+                        if ui.checkbox(&mut ask, tr!("Toujours demander")).changed() {
+                            self.s.confirm_kill = ask;
+                        }
+                    });
+                });
+                let _ = keys;
             }
-            if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                answer = Some(true);
+            Some(Confirm::Clean(keys)) => {
+                // Règle de sûreté : le chasseur ne termine rien sans ce « oui » (toujours demandé)
+                let ghosts: Vec<crate::hunter::Ghost> = self.ghosts.iter().filter(|g| keys.contains(&g.key)).cloned().collect();
+                let ram: u64 = ghosts.iter().map(|g| g.ram).sum();
+                let n: usize = ghosts.iter().map(|g| g.count.max(1)).sum();
+                egui::Window::new(tr!("Nettoyer ?")).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
+                    ui.set_width(420.0);
+                    if ghosts.is_empty() {
+                        ui.label(RichText::new(tr!("Ces fantômes ont déjà disparu.")).color(p.muted));
+                    }
+                    for g in ghosts.iter().take(8) {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&g.name).strong());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(chasse::mo(g.ram)).color(p.muted)));
+                        });
+                    }
+                    if ghosts.len() > 8 {
+                        ui.label(RichText::new(tr!("et {n} autre(s)|et {n} autre(s)", n = ghosts.len() - 8)).color(p.muted));
+                    }
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr!("{n} processus, avec leurs descendants · {s}|{n} processus, avec leurs descendants · {s}", n = n, s = human_bytes(ram))).color(p.muted).size(12.0));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        let ok = ui.add_enabled(!ghosts.is_empty(), egui::Button::new(RichText::new(tr!("Nettoyer   Entrée")).color(Color32::WHITE).strong()).fill(p.del));
+                        if ok.clicked() {
+                            answer = Some(true);
+                        }
+                        if ui.button(tr!("Annuler   Échap")).clicked() {
+                            answer = Some(false);
+                        }
+                    });
+                });
             }
-        });
-        match answer {
-            Some(true) => {
-                self.confirm = None;
-                self.actions.push(Action::KillNow(keys, tree));
+            Some(Confirm::Game) => {
+                let safe = self.safe_ghosts();
+                let safe_ram: u64 = safe.iter().map(|g| g.ram).sum();
+                let trim = self.trim_candidates();
+                let trim_ws: u64 = trim.iter().filter_map(|k| self.proc(*k)).map(|p| p.ws).sum();
+                let plan = self.plan();
+                egui::Window::new(tr!("Lancer le mode jeu ?")).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
+                    ui.set_width(420.0);
+                    let mut rien = true;
+                    if self.s.game_kill && !safe.is_empty() {
+                        rien = false;
+                        ui.label(RichText::new(tr!("Terminer {n} fantômes sûrs · {s}|Terminer {n} fantômes sûrs · {s}", n = safe.len(), s = human_bytes(safe_ram))).strong());
+                        let names: Vec<String> = safe.iter().take(5).map(|g| g.name.clone()).collect();
+                        ui.label(RichText::new(names.join(", ")).color(p.muted).size(11.5));
+                    }
+                    if self.s.game_trim && !trim.is_empty() {
+                        rien = false;
+                        ui.label(tr!("Mettre en veille {n} processus · jusqu’à {s}|Mettre en veille {n} processus · jusqu’à {s}", n = trim.len(), s = human_bytes(trim_ws)));
+                    }
+                    if self.s.game_purge && self.elevated {
+                        rien = false;
+                        ui.label(tr!("Vider la mémoire en veille"));
+                    }
+                    if self.s.game_power && plan.as_ref().is_some_and(|(_, max)| !max) {
+                        rien = false;
+                        ui.label(tr!("Plan « Performances élevées »"));
+                    }
+                    if rien {
+                        ui.label(RichText::new(tr!("Rien à faire")).color(p.muted));
+                    }
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new(RichText::new(tr!("Lancer   Entrée")).color(p.on_accent).strong()).fill(p.accent)).clicked() {
+                            answer = Some(true);
+                        }
+                        if ui.button(tr!("Annuler   Échap")).clicked() {
+                            answer = Some(false);
+                        }
+                    });
+                });
             }
-            Some(false) => self.confirm = None,
-            None => {}
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            answer = Some(false);
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+            answer = Some(true);
+        }
+        match (answer, self.confirm.take()) {
+            (Some(true), Some(Confirm::Kill { keys, tree, .. })) => self.actions.push(Action::KillNow(keys, tree)),
+            (Some(true), Some(Confirm::Clean(keys))) => {
+                let vivants: Vec<Key> = keys.into_iter().filter(|k| self.ghosts.iter().any(|g| g.key == *k)).collect();
+                if !vivants.is_empty() {
+                    self.actions.push(Action::CleanNow(vivants));
+                }
+            }
+            (Some(true), Some(Confirm::Game)) => self.run_game_mode(),
+            (Some(false), _) => {}
+            (None, c) => self.confirm = c,
+            (Some(true), None) => {}
         }
     }
 
-    fn draw_game(&mut self, ui: &mut Ui) {
-        if !self.game_dialog {
+    /// Fenêtre « Apparence » : thème, fond, opacité du verre, accent (socle).
+    fn draw_apparence(&mut self, ui: &mut Ui) {
+        if !self.apparence_ouverte {
             return;
         }
-        let p = self.pal;
         let ctx = ui.ctx().clone();
-        let safe = self.safe_ghosts();
-        let safe_ram: u64 = safe.iter().map(|g| g.ram).sum();
-        let standby = self.snap.as_ref().and_then(|s| s.totals.standby);
-        let mut go = false;
         let mut open = true;
-        egui::Window::new(tr!("Mode avant de jouer")).open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
-            ui.set_width(440.0);
-            // V3 : « il te manque X Go » pour le dernier jeu joué
-            if let Some((name, peak, avail)) = self.last_game() {
-                let miss = crate::qol::missing(peak, avail);
-                let (txt, c) = if miss == 0 {
-                    (tr!("{name} : pic {p} · {a} disponibles — ça passe", name = name, p = human_bytes(peak), a = human_bytes(avail)), p.add)
-                } else {
-                    (tr!("{name} : pic {p} · il te manque {m} — coche ce qu’il faut ci-dessous", name = name, p = human_bytes(peak), m = human_bytes(miss)), p.live)
-                };
-                icon_label(ui, Icon::Gamepad, txt, 12.5, c);
-                ui.add_space(6.0);
-            }
-            ui.checkbox(&mut self.s.game_kill, tr!("Chasser les fantômes sûrs — {n} processus, {s}|Chasser les fantômes sûrs — {n} processus, {s}", n = safe.len(), s = human_bytes(safe_ram)));
-            if !safe.is_empty() {
-                let names: Vec<String> = safe.iter().take(5).map(|g| g.name.clone()).collect();
-                ui.label(RichText::new(format!("    {}", names.join(", "))).color(p.muted).size(11.5));
-            }
-            let trim = self.trim_candidates();
-            let trim_ws: u64 = trim.iter().filter_map(|k| self.proc(*k)).map(|p| p.ws).sum();
-            ui.checkbox(&mut self.s.game_trim, tr!("Mettre en veille les apps en arrière-plan — {n} processus, jusqu’à {s}|Mettre en veille les apps en arrière-plan — {n} processus, jusqu’à {s}", n = trim.len(), s = human_bytes(trim_ws)))
-                .on_hover_text(tr!("Vide leur RAM sans les fermer (navigateur, Spotify…). Elles restent ouvertes et se réveillent un peu plus lentement. Discord, Steam et la fenêtre au premier plan ne sont pas touchés."));
-            ui.add_enabled_ui(self.elevated, |ui| {
-                ui.checkbox(
-                    &mut self.s.game_purge,
-                    match standby {
-                        Some(b) => tr!("Vider la mémoire en veille — {s}", s = human_bytes(b)),
-                        None => tr!("Vider la mémoire en veille").into(),
-                    },
-                )
-                .on_disabled_hover_text(tr!("Nécessite les droits administrateur"));
-            });
-            if !self.elevated {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("    {}", tr!("nécessite l’admin"))).color(p.muted).size(11.5));
-                    if ui.small_button(tr!("Relancer en admin")).clicked() {
-                        self.actions.push(Action::Elevate);
-                    }
-                });
-            }
-            // lu une fois à l'ouverture de la fenêtre (powercfg), pas à chaque image
-            let (cur, max) = ui.ctx().memory_mut(|m| {
-                m.data.get_temp_mut_or_insert_with(egui::Id::new("power_label"), || {
-                    sys::active_power_info().map(|(_, l, m)| (l, m)).unwrap_or_default()
-                })
-                .clone()
-            });
-            let label = if max {
-                tr!("Plan « Performances élevées » — déjà au maximum ({cur}), rien à changer", cur = cur)
-            } else {
-                tr!("Plan « Performances élevées » (actuel : {cur})", cur = cur)
-            };
-            ui.checkbox(&mut self.s.game_power, label);
-            ui.label(RichText::new(format!("    {}", tr!("restauré en cliquant « Quitter » ou avec Vigie.exe --apres-jeu"))).color(p.muted).size(11.5));
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new(tr!("Lancer   Entrée")).color(p.on_accent).strong()).fill(p.accent)).clicked() {
-                    go = true;
-                }
-                if ui.button(tr!("Annuler")).clicked() {
-                    self.game_dialog = false;
-                }
-            });
-            if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                go = true;
-            }
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.game_dialog = false;
+        egui::Window::new(tr!("Apparence")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
+            ui.set_width(460.0);
+            if self.hab.reglages(ui) {
+                self.pal = *self.hab.palette();
             }
         });
-        if !open || !self.game_dialog {
-            self.game_dialog = false;
-            ctx.memory_mut(|m| m.data.remove::<(String, bool)>(egui::Id::new("power_label")));
-        }
-        if go {
-            ctx.memory_mut(|m| m.data.remove::<(String, bool)>(egui::Id::new("power_label")));
-            self.game_dialog = false;
-            self.run_game_mode();
+        if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.apparence_ouverte = false;
         }
     }
 
@@ -1455,7 +1358,7 @@ impl App {
             Command::new("view:perf", tr!("Vue Performances")).group(tr!("Vue")).keys("Ctrl+3").icon(Icon::Chart),
             Command::new("view:startup", tr!("Vue Démarrage")).group(tr!("Vue")).keys("Ctrl+4").icon(Icon::Power),
             Command::new("tree", tr!("Arbre / liste à plat")).group(tr!("Vue")).keys("Ctrl+T").icon(Icon::Tree),
-            Command::new("theme", if self.s.dark { tr!("Thème clair") } else { tr!("Thème sombre") }).group(tr!("Vue")).icon(if self.s.dark { Icon::Sun } else { Icon::Moon }),
+            Command::new("theme", tr!("Basculer clair / sombre")).group(tr!("Vue")).icon(if self.hab.sombre() { Icon::Sun } else { Icon::Moon }),
             Command::new("sample", tr!("Mesurer maintenant")).group(tr!("Système")).keys("F5").icon(Icon::Refresh),
             Command::new("taskmgr", if self.taskmgr { tr!("Rendre Ctrl+Maj+Échap au Gestionnaire Windows") } else { tr!("Remplacer le Gestionnaire des tâches") }).group(tr!("Système")).icon(Icon::Settings),
             Command::new("help", tr!("Raccourcis clavier")).group(tr!("Aide")).keys("F1").icon(Icon::Keyboard),
@@ -1520,11 +1423,24 @@ impl App {
                 }
             }
         }
+        v.extend(self.hab.commandes());
         v.extend(socle::i18n::commands());
         v
     }
 
     fn run_command(&mut self, id: &str) {
+        let ctx = self.ctx.clone();
+        match self.hab.executer(&ctx, id) {
+            Some(socle::theme::Retour::OuvrirApparence) => {
+                self.apparence_ouverte = true;
+                return;
+            }
+            Some(socle::theme::Retour::Fait) => {
+                self.pal = *self.hab.palette();
+                return;
+            }
+            None => {}
+        }
         if let Some(code) = socle::i18n::run_command(id) {
             self.s.langue = code.into();
             self.s.save();
@@ -1545,7 +1461,7 @@ impl App {
                 return;
             }
             "theme" => {
-                let d = !self.s.dark;
+                let d = !self.hab.sombre();
                 self.set_dark(d);
                 return;
             }
@@ -1604,7 +1520,7 @@ impl App {
     pub fn handle_keys(&mut self, ctx: &egui::Context) {
         use egui::{Key, Modifiers as M};
         // Ctrl+K (socle) ; Ctrl+P reste un alias
-        if self.confirm.is_none() && !self.game_dialog {
+        if self.confirm.is_none() {
             // (Maj testée avant : consume ignore Maj et avalerait Ctrl+Maj+P)
             let ctrl_p_sans_maj = ctx.input(|i| {
                 i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::P, pressed: true, modifiers, .. } if modifiers.command && !modifiers.shift))
@@ -1613,7 +1529,7 @@ impl App {
                 self.palette.open();
             }
         }
-        if self.palette.is_open() || self.confirm.is_some() || self.game_dialog {
+        if self.palette.is_open() || self.confirm.is_some() {
             return;
         }
         // Ctrl+1…4 : touche physique (socle::keys), marche en AZERTY
@@ -1742,78 +1658,6 @@ impl App {
 }
 
 impl App {
-    // ---------- V3 : jeux suivis ----------
-    fn draw_games(&mut self, ui: &mut Ui) {
-        let p = self.pal;
-        if self.s.game_peaks.is_empty() {
-            return;
-        }
-        let avail = self.snap.as_ref().map(|s| s.totals.mem_total - s.totals.mem_used).unwrap_or(0);
-        let recup: u64 = self.ghosts.iter().map(|g| g.ram).sum();
-        section(ui, &p, tr!("Jeux"));
-        let mut games: Vec<crate::qol::GamePeak> = self.s.game_peaks.values().cloned().collect();
-        games.sort_by(|a, b| b.seen.cmp(&a.seen));
-        for g in games.iter().take(8) {
-            let miss = crate::qol::missing(g.peak, avail);
-            ui.horizontal(|ui| {
-                let (ir, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                icons::paint(ui.painter(), ir, Icon::Gamepad, p.muted);
-                ui.label(RichText::new(&g.name).size(13.0));
-                ui.label(RichText::new(tr!("pic {s}", s = human_bytes(g.peak))).size(12.0).color(p.muted));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if miss == 0 {
-                        ui.label(RichText::new(tr!("ça passe")).size(12.0).color(p.add));
-                    } else if miss <= recup {
-                        ui.label(RichText::new(tr!("il te manque {m} — le chasseur en récupère {r}", m = human_bytes(miss), r = human_bytes(recup))).size(12.0).color(p.live));
-                    } else {
-                        ui.label(RichText::new(tr!("il te manque {m}", m = human_bytes(miss))).size(12.0).color(p.del));
-                    }
-                });
-            });
-        }
-        ui.add_space(10.0);
-    }
-
-    // ---------- Journal ----------
-    fn draw_journal(&mut self, ui: &mut Ui) {
-        let p = self.pal;
-        let now = crate::journal::now();
-        let week: Vec<&crate::journal::Rec> = self.journal.iter().filter(|r| now.saturating_sub(r.t) < 7 * 86_400).collect();
-        section(ui, &p, tr!("Journal"));
-        if week.is_empty() {
-            ui.label(RichText::new(tr!("Rien de nettoyé ces 7 derniers jours.")).color(p.muted).size(12.0));
-            return;
-        }
-        let total: u64 = week.iter().map(|r| r.bytes).sum();
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr!("{s} récupérés cette semaine", s = human_bytes(total))).size(15.0).strong().color(p.add));
-            ui.label(RichText::new(format!("· {}", tr!("{n} action(s)|{n} action(s)", n = week.len()))).color(p.muted));
-        });
-        // coupables récurrents
-        let mut by: std::collections::HashMap<&str, (u64, usize)> = std::collections::HashMap::new();
-        for r in &week {
-            let e = by.entry(r.name.as_str()).or_default();
-            e.0 += r.bytes;
-            e.1 += 1;
-        }
-        let mut top: Vec<(&str, (u64, usize))> = by.into_iter().collect();
-        top.sort_by(|a, b| b.1.0.cmp(&a.1.0));
-        if let Some((n, (b, c))) = top.first() {
-            ui.label(RichText::new(tr!("Coupable n°1 : {x} — {s} en {n} fois|Coupable n°1 : {x} — {s} en {n} fois", x = n, s = human_bytes(*b), n = c)).color(p.live).size(12.5));
-        }
-        egui::CollapsingHeader::new(RichText::new(tr!("Détail")).color(p.muted).size(12.0)).id_salt("journal").show(ui, |ui| {
-            egui::Grid::new("jr").num_columns(4).spacing(vec2(16.0, 3.0)).show(ui, |ui| {
-                for r in self.journal.iter().rev().take(25) {
-                    ui.label(RichText::new(crate::journal::ago(r.t)).color(p.muted).size(11.5));
-                    ui.label(RichText::new(tr!(&r.what)).size(11.5));
-                    ui.label(RichText::new(journal_name(&r.name)).size(11.5));
-                    ui.label(RichText::new(human_bytes(r.bytes)).color(p.add).size(11.5));
-                    ui.end_row();
-                }
-            });
-        });
-    }
-
     // ---------- Démarrage ----------
     fn draw_startup(&mut self, ui: &mut Ui) {
         let p = self.pal;
@@ -1838,13 +1682,10 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(tr!("{n} app(s) au démarrage sur {t}|{n} app(s) au démarrage sur {t}", n = on, t = list.len())).size(22.0).strong());
-                        ui.label(
-                            RichText::new(tr!("Celles qui tournent occupent {s} en ce moment. Désactiver : ne plus se lancer avec Windows (rien n’est désinstallé).", s = human_bytes(running)))
-                                .color(p.muted),
-                        );
+                        ui.label(RichText::new(tr!("{s} en ce moment", s = human_bytes(running))).color(p.muted)).on_hover_text(tr!("Désactiver : ne plus se lancer avec Windows (rien n’est désinstallé). Sources : clés Run du registre (utilisateur, machine, 32 bits) et dossiers Démarrage, comme le Gestionnaire des tâches."));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icons::wide(ui, Icon::Refresh, tr!("Actualiser"), "", 130.0, None, &p).clicked() {
+                        if icons::button(ui, Icon::Refresh, 30.0, Look::tool(&p), tr!("Actualiser")).clicked() {
                             acts.push(Action::StartupRefresh);
                         }
                     });
@@ -1893,8 +1734,6 @@ impl App {
                         }
                     }
                 }
-                ui.add_space(10.0);
-                ui.label(RichText::new(tr!("Sources : clés Run du registre (utilisateur, machine, 32 bits) et dossiers Démarrage — les mêmes que le Gestionnaire des tâches. Les tâches planifiées et services ne sont pas listés.")).size(11.5).color(p.muted));
             });
         });
         self.actions.extend(acts);
@@ -1902,7 +1741,7 @@ impl App {
 }
 
 /// Nom d'une ligne du journal : le fichier est écrit en français, traduit à l'affichage.
-fn journal_name(name: &str) -> String {
+pub(crate) fn journal_name(name: &str) -> String {
     match name.strip_suffix(" processus").and_then(|n| n.parse::<usize>().ok()) {
         Some(n) => tr!("{n} processus|{n} processus", n = n),
         None => tr!(name).to_string(),
