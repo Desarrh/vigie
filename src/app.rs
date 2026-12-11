@@ -524,23 +524,13 @@ impl App {
     /// Raccourci (palette) vers le thème de l'habillage.
     pub fn set_dark(&mut self, d: bool) {
         self.hab.set_mode_theme(&self.ctx, if d { theme::ModeTheme::Sombre } else { theme::ModeTheme::Clair });
-        self.pal = self.palette_du_moment();
-    }
-
-    /// Palette de l'habillage ; texte clair sur l'accent quand le texte est détouré de sombre
-    /// (verre invisible) : sinon le contour sombre empâte le texte sombre des boutons pleins.
-    pub fn palette_du_moment(&self) -> Palette {
-        let mut p = *self.hab.palette();
-        if self.hab.sombre() && self.hab.avec_image() && (self.hab.verre_invisible() || !self.hab.verre_lisible()) {
-            p.on_accent = egui::Color32::WHITE;
-        }
-        p
+        self.pal = *self.hab.palette();
     }
 
     /// Début d'image : fond prêt, thème de Windows suivi, palette du moment.
     pub fn debut_image(&mut self, ctx: &egui::Context) {
         self.hab.debut(ctx);
-        self.pal = self.palette_du_moment();
+        self.pal = *self.hab.palette();
     }
 
     /// Enregistre l'apparence quand l'habillage l'a changée (Ctrl+K, fenêtre Apparence).
