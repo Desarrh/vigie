@@ -71,7 +71,7 @@ impl Runner {
         let t0 = Instant::now();
         let mut raw = gfx.egui.take_egui_input(&gfx.window);
         socle::testmode::prepare_input(&mut raw); // sans effet hors mode test
-        let out = self.ctx.run_ui(raw, |ui| {
+        let mut out = self.ctx.run_ui(raw, |ui| {
             app.debut_image(ui.ctx());
             app.tick();
             app.handle_keys(ui.ctx());
@@ -83,6 +83,7 @@ impl Runner {
             app.images += 1;
         }
         gfx.egui.handle_platform_output(&gfx.window, out.platform_output);
+        app.hab.contour_texte(&self.ctx, &mut out.shapes);
         let prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         if gfx.surface.resize(w, h).is_err() {
             return;
@@ -347,12 +348,13 @@ fn capture_offscreen(path: &str) -> i32 {
         if let Some((x, y)) = std::env::var("VIGIE_SURVOL").ok().and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))) {
             raw.events.push(egui::Event::PointerMoved(egui::pos2(x, y)));
         }
-        let out = ctx.run_ui(raw, |ui| {
+        let mut out = ctx.run_ui(raw, |ui| {
             app.debut_image(ui.ctx());
             app.tick();
             app.draw(ui);
             app.apply_actions();
         });
+        app.hab.contour_texte(&ctx, &mut out.shapes);
         let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
         app.hab.composer(&ctx, &mut px32, w, h);
         {

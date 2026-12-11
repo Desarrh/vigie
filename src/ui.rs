@@ -152,7 +152,7 @@ impl App {
         self.draw_apparence(ui);
         // déposer une image sur la fenêtre en fait le fond (dans Vigie, déposer n'a pas d'autre sens)
         if !self.apparence_ouverte && self.hab.gerer_depot(ui.ctx()) {
-            self.pal = *self.hab.palette();
+            self.pal = self.palette_du_moment();
         }
     }
 
@@ -1297,7 +1297,7 @@ impl App {
         egui::Window::new(tr!("Apparence")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
             ui.set_width(460.0);
             if self.hab.reglages(ui) {
-                self.pal = *self.hab.palette();
+                self.pal = self.palette_du_moment();
             }
         });
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1436,7 +1436,7 @@ impl App {
                 return;
             }
             Some(socle::theme::Retour::Fait) => {
-                self.pal = *self.hab.palette();
+                self.pal = self.palette_du_moment();
                 return;
             }
             None => {}
@@ -1510,7 +1510,11 @@ impl App {
             }
         }
         let cmds = self.palette_commands();
-        let p = self.pal;
+        // fond opaque quand le verre est invisible : sinon la liste se lit à travers la palette
+        let mut p = self.pal;
+        if self.hab.verre_invisible() {
+            p.surface = self.hab.palette_base().surface;
+        }
         if let Some(id) = self.palette.show(&ctx, &p, &cmds) {
             self.run_command(&id);
         }

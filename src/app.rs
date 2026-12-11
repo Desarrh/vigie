@@ -388,7 +388,7 @@ impl App {
             let img = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into())).join(r"Web\Wallpaper\ThemeC\img28.jpg");
             if img.is_file() {
                 use socle::theme::fond::{Cadrage, Fond, Source};
-                s.apparence.fond = Some(Fond { source: Source::Image { chemin: img }, flou: 0.35, voile: 0.15, verre: 0.6, exact: false, cadrage: Cadrage::Remplir, ancre: [0.5, 0.55] });
+                s.apparence.fond = Some(Fond { source: Source::Image { chemin: img }, flou: 0.35, voile: 0.15, verre: 0.6, exact: false, flou_verre: 1.0, cadrage: Cadrage::Remplir, ancre: [0.5, 0.55] });
                 if s.apparence.accent == theme::ModeAccent::Image {
                     s.apparence.accent = theme::ModeAccent::Appli;
                 }
@@ -524,13 +524,23 @@ impl App {
     /// Raccourci (palette) vers le thème de l'habillage.
     pub fn set_dark(&mut self, d: bool) {
         self.hab.set_mode_theme(&self.ctx, if d { theme::ModeTheme::Sombre } else { theme::ModeTheme::Clair });
-        self.pal = *self.hab.palette();
+        self.pal = self.palette_du_moment();
+    }
+
+    /// Palette de l'habillage ; texte clair sur l'accent quand le texte est détouré de sombre
+    /// (verre invisible) : sinon le contour sombre empâte le texte sombre des boutons pleins.
+    pub fn palette_du_moment(&self) -> Palette {
+        let mut p = *self.hab.palette();
+        if self.hab.sombre() && self.hab.avec_image() && (self.hab.verre_invisible() || !self.hab.verre_lisible()) {
+            p.on_accent = egui::Color32::WHITE;
+        }
+        p
     }
 
     /// Début d'image : fond prêt, thème de Windows suivi, palette du moment.
     pub fn debut_image(&mut self, ctx: &egui::Context) {
         self.hab.debut(ctx);
-        self.pal = *self.hab.palette();
+        self.pal = self.palette_du_moment();
     }
 
     /// Enregistre l'apparence quand l'habillage l'a changée (Ctrl+K, fenêtre Apparence).
