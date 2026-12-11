@@ -62,6 +62,10 @@ struct Runner {
 impl Runner {
     fn paint(&mut self) {
         let (Some(gfx), Some(app)) = (self.gfx.as_mut(), self.app.as_mut()) else { return };
+        // réduite : aucune image (les mesures sont traitées sans dessiner)
+        if app.minimized {
+            return;
+        }
         let size = gfx.window.inner_size();
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else { return };
         let t0 = Instant::now();

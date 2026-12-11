@@ -383,6 +383,17 @@ impl App {
                 s.apparence.theme = Some(if d { theme::ModeTheme::Sombre } else { theme::ModeTheme::Clair });
             }
         }
+        // fond jamais choisi : celui de la maquette « Chasse » (fond fourni avec Windows), sinon uni
+        if s.apparence.fond.is_none() {
+            let img = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into())).join(r"Web\Wallpaper\ThemeC\img28.jpg");
+            if img.is_file() {
+                use socle::theme::fond::{Cadrage, Fond, Source};
+                s.apparence.fond = Some(Fond { source: Source::Image { chemin: img }, flou: 0.35, voile: 0.15, verre: 0.6, exact: false, cadrage: Cadrage::Remplir, ancre: [0.5, 0.55] });
+                if s.apparence.accent == theme::ModeAccent::Image {
+                    s.apparence.accent = theme::ModeAccent::Appli;
+                }
+            }
+        }
         let mut hab = theme::Habillage::new(ctx, theme::identite::VIGIE, s.apparence.clone(), true);
         if socle::testmode::enabled() || std::env::var_os("VIGIE_CAPTURE").is_some() {
             // règle n° 0 : pas d'écriture dans le cache des fonds de la vraie appli
@@ -1015,8 +1026,13 @@ impl App {
                 self.sample_now();
             }
             Action::GameMode => {
-                self.s.view = View::Hunter;
-                self.confirm = Some(Confirm::Game);
+                // confirmation seulement quand le mode jeu va terminer des processus
+                if self.s.game_kill && !self.safe_ghosts().is_empty() {
+                    self.s.view = View::Hunter;
+                    self.confirm = Some(Confirm::Game);
+                } else {
+                    self.run_game_mode();
+                }
             }
             Action::GameExit => self.exit_game_mode(),
             Action::Elevate => {

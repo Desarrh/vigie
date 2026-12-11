@@ -57,7 +57,7 @@ Le Gestionnaire des tâches de Windows montre ce qui tourne, mais il ne dit pas 
 
 ## 2. Stack
 
-- **Langage** : Rust, édition 2024 (rustc 1.99). Crate `vigie` 0.2.0.
+- **Langage** : Rust, édition 2024 (rustc 1.99). Crate `vigie` 0.2.1.
 - **Socle** :
   - version : tag `v0.2.2`, features `ui`, `settings`, `crash`, `instance`, `testmode`, `habillage` (qui tire `images`, d'où `panic = "unwind"` depuis la v0.2.0 : une image de fond illisible est rattrapée au lieu d'arrêter Vigie) ;
   - polices : Segoe UI avec le vrai gras (`bold: true`) et Segoe UI Black (`install_display`) pour le chiffre principal du chasseur ; ni emoji ;
@@ -144,12 +144,12 @@ Les compteurs PDH sont créés **après** la première mesure (leur initialisati
 
 ## 4. Direction artistique
 
-Depuis la v0.2.0 : **maquette B « Chasse »** (`socle/examples/maquettes_vigie.rs`, `C:\Dev\maquettes\vigie\vigie-b-chasse-*.png`), reprise avec les mêmes nombres (en points ; les PNG sont rendus à 1,25 px par point) et branchée sur les vraies mesures. Habillage du socle (identité `VIGIE`, accent cyan `#4FD1E8` / `#13738A`, arrondi 10, fond uni par défaut).
+Depuis la v0.2.0 : **maquette B « Chasse »** (`socle/examples/maquettes_vigie.rs`, `C:\Dev\maquettes\vigie\vigie-b-chasse-*.png`), reprise avec les mêmes nombres (en points ; les PNG sont rendus à 1,25 px par point) et branchée sur les vraies mesures. Habillage du socle (identité `VIGIE`, accent cyan `#4FD1E8` / `#13738A`, arrondi 10). Fond par défaut (v0.2.1, tant que l'utilisateur n'en a pas choisi) : celui de la maquette, `C:\Windows\Web\Wallpaper\ThemeC\img28.jpg` (flou 0,35, voile 0,15, verre 0,6), uni s'il est absent.
 
 - **Deux surfaces de verre** à 20 points du bord : le panneau principal (onglets Processus · Chasseur · Performances · Démarrage soulignés d'un trait d'accent, loupe + Ctrl+K, menu ⋯) et, dans la vue Chasseur à partir de 1100 × 560 points, la colonne « Avant de jouer » (392 points, écart 16). Tout le reste en aplats et filets fins.
 - **Chasseur** (`chasse.rs`) : la réponse d'abord (« X Go récupérables », Segoe UI Black 42), la mémoire physique à l'échelle (tes apps, Windows et services, fantômes, en veille, libre), les coupables groupés par sorte avec leur raison, « sûr » en accent, survol = « Toujours ignorer » / « Détail » (ou le remède direct WSL / Docker), barre d'action avec « Nettoyer la sélection ».
 - **Avant de jouer** : dernier jeu suivi, trois barres sur une même échelle (besoin = pic + 10 %, disponible maintenant, après nettoyage des sûrs), les quatre étapes du mode jeu avec leurs vrais chiffres (un clic les inclut ou les exclut), le bouton du mode jeu, le journal des 7 derniers jours en barres.
-- **Sûreté** : « Nettoyer », les remèdes WSL / Docker, « Nettoyer les fantômes sûrs » (Ctrl+K) et le mode jeu (bouton et Ctrl+G) ouvrent **toujours** une confirmation qui liste les cibles (test `nettoyer_demande_confirmation`).
+- **Sûreté** : « Nettoyer », les remèdes WSL / Docker, « Nettoyer les fantômes sûrs » (Ctrl+K) et le mode jeu (bouton et Ctrl+G) ouvrent toujours une confirmation qui liste les cibles ; le mode jeu seulement s'il va terminer des processus (v0.2.1) (test `nettoyer_demande_confirmation`).
 - Textes courts : les explications sont dans les infobulles (règles « sûr », descendants, « Quitter », sources du Démarrage).
 - Autres vues : dans le panneau de verre, sans fonds propres (volet latéral et détails séparés par des filets), barre d'état en bas.
 - Apparence (menu ⋯ ou Ctrl+K) : thème Sombre / Clair / Comme Windows, fond (uni, image, dossier, fond Windows, Spotlight), opacité du verre jusqu'à 0 %, accent. Déposer une image sur la fenêtre en fait le fond. L'ancien réglage `dark` est converti une fois en thème.
@@ -258,6 +258,7 @@ Objectifs de DIRECTION.md §2 :
 | Images au repos | une par mesure | une par mesure (10 par 10 s, `VIGIE_TRACE_IMAGES`) |
 | RAM privée | 34,3 Mo | 36,9 Mo |
 | Exe | 6,13 Mo | 10,55 Mo (`images` + `panic = "unwind"`) |
+| Fenêtre réduite, CPU 30 s (v0.2.1) | 31 ms | 16 ms, aucune image dessinée |
 
 Exe : ~10,6 Mo depuis la v0.2.0 (~5,9 Mo avant). La police emoji, retirée depuis le socle v0.1.3, coûtait 13 Mo.
 
