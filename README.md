@@ -4,6 +4,8 @@
 
 <p align="center"><a href="https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe"><b>⬇ Télécharger Vigie.exe</b></a> · <a href="https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe"><b>⬇ Download Vigie.exe</b></a></p>
 
+<p align="center">Part of <a href="https://github.com/Desarrh/copper">Copper</a>, a set of small Windows apps · <a href="https://github.com/Desarrh/copper/blob/main/docs/vigie.md">Lookout page with screenshots</a></p>
+
 <p align="center">Gestionnaire de tâches Windows ultra léger, en Rust, avec un <b>chasseur de RAM fantôme</b> intégré.<br>
 Habillage du socle : thème sombre, clair ou comme Windows, fond d'image et verre réglables (rendu sur le processeur).</p>
 
