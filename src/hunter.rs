@@ -122,7 +122,7 @@ const PROTECTED: &[&str] = &[
     "textinputhost.exe", "conhost.exe", "openconsole.exe", "windowsterminal.exe", "msmpeng.exe", "securityhealthsystray.exe",
     "dllhost.exe", "applicationframehost.exe", "lockapp.exe", "userinit.exe", "smartscreen.exe", "nvcontainer.exe",
     "nvidia overlay.exe", "rtkaudueservice64.exe", "steam.exe", "steamwebhelper.exe", "discord.exe",
-    "vigie.exe", "code.exe", "claude.exe", "cursor.exe", "devenv.exe", "rider64.exe", "idea64.exe",
+    "vigie.exe", "lookout.exe", "code.exe", "claude.exe", "cursor.exe", "devenv.exe", "rider64.exe", "idea64.exe",
 ];
 
 /// Processus Docker Desktop (hors VM)

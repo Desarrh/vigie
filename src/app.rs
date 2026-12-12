@@ -140,17 +140,42 @@ impl Default for Settings {
     }
 }
 
+/// Nom de l'appli pour cette session (`%APPDATA%\<nom>`, `%LOCALAPPDATA%\<nom>`, crash, instance) :
+/// « Lookout », ou « Vigie » tant que l'ancienne instance tourne ou que la copie a échoué.
+pub static NOM: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+pub fn nom() -> &'static str {
+    NOM.get_or_init(|| resoudre_nom(false))
+}
+
+/// Test sans essai de migration (`SOCLE_RENOMMAGE=1`) : jamais les dossiers de l'utilisateur.
+fn test_seul() -> bool {
+    cfg!(test) || (socle::testmode::enabled() && std::env::var_os("SOCLE_RENOMMAGE").is_none())
+}
+
+/// `cli` : commandes sans fenêtre (Ultimate, `--set-taskmgr`) : pas d'attente, l'ancien nom tant
+/// qu'une instance « Vigie » tourne.
+pub fn resoudre_nom(cli: bool) -> &'static str {
+    if test_seul() {
+        return "LookoutTest";
+    }
+    if cli && socle::instance::tourne("Vigie") {
+        return "Vigie";
+    }
+    socle::instance::renommage("Vigie", "Lookout")
+}
+
 impl Settings {
-    /// `%APPDATA%\Vigie`, ou `VIGIE_DATA_DIR` (tests : ne jamais toucher aux réglages ni au journal de l'utilisateur).
+    /// `%APPDATA%\Lookout`, ou `VIGIE_DATA_DIR` (tests : ne jamais toucher aux réglages ni au journal de l'utilisateur).
     pub fn dir() -> Option<std::path::PathBuf> {
         if let Some(d) = std::env::var_os("VIGIE_DATA_DIR") {
             return Some(std::path::PathBuf::from(d));
         }
         // fenêtre de test sans dossier choisi : jamais les vrais réglages (règle n° 0)
-        if socle::testmode::enabled() {
-            return Some(std::env::temp_dir().join("VigieTest"));
+        if test_seul() {
+            return Some(std::env::temp_dir().join("LookoutTest"));
         }
-        crate::sys::appdata().map(|d| d.join("Vigie"))
+        crate::sys::appdata().map(|d| d.join(nom()))
     }
     fn path() -> Option<std::path::PathBuf> {
         Self::dir().map(|d| d.join("settings.json"))
@@ -407,10 +432,13 @@ impl App {
             st.interaction.tooltip_delay = 0.35;
         });
         let mut hab = theme::Habillage::new(ctx, theme::identite::VIGIE, s.apparence.clone(), true);
+        hab.set_dossier_cache(nom());
         if socle::testmode::enabled() || std::env::var_os("VIGIE_CAPTURE").is_some() {
             // règle n° 0 : pas d'écriture dans le cache des fonds de la vraie appli
-            hab.set_dossier_cache("VigieTest");
-            let d = std::env::temp_dir().join("VigieTest");
+            if test_seul() || std::env::var_os("VIGIE_CAPTURE").is_some() {
+                hab.set_dossier_cache("LookoutTest");
+            }
+            let d = std::env::temp_dir().join("LookoutTest");
             hab.set_dossier_socle(d.join("Socle"));
             hab.set_fichier_centre(d.join("niveau-ecran.txt"));
         }
@@ -610,7 +638,7 @@ impl App {
         }
         if !self.taskmgr_stale_told && self.taskmgr_stale.load(std::sync::atomic::Ordering::Relaxed) {
             self.taskmgr_stale_told = true;
-            self.toast(tr!("Ctrl+Maj+Échap ouvre une ancienne copie de Vigie : Ctrl+K → « Mettre à jour la copie du Gestionnaire »"), true);
+            self.toast(tr!("Ctrl+Maj+Échap ouvre une ancienne copie de Lookout : Ctrl+K → « Mettre à jour la copie du Gestionnaire »"), true);
         }
         while let Ok(f) = self.job_rx.try_recv() {
             self.job_done(f);
@@ -1081,7 +1109,7 @@ impl App {
                 match sys::set_taskmgr(on) {
                     Ok(()) => {
                         self.taskmgr = on;
-                        self.toast(if on { tr!("Ctrl+Maj+Échap ouvre maintenant Vigie") } else { tr!("Gestionnaire des tâches Windows rétabli") }, false);
+                        self.toast(if on { tr!("Ctrl+Maj+Échap ouvre maintenant Lookout") } else { tr!("Gestionnaire des tâches Windows rétabli") }, false);
                     }
                     Err(e) => self.toast(e, true),
                 }

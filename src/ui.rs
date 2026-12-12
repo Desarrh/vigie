@@ -352,7 +352,7 @@ impl App {
             let mut tm = self.taskmgr;
             if ui
                 .checkbox(&mut tm, tr!("Remplacer le Gestionnaire des tâches (Ctrl+Maj+Échap)"))
-                .on_hover_text(tr!("Windows ouvrira Vigie à la place de taskmgr.exe. Décocher rend la main au Gestionnaire. Demande l’admin une fois."))
+                .on_hover_text(tr!("Windows ouvrira Lookout à la place de taskmgr.exe. Décocher rend la main au Gestionnaire. Demande l’admin une fois."))
                 .changed()
             {
                 self.actions.push(Action::TaskmgrToggle);
@@ -1362,7 +1362,7 @@ impl App {
         let p = self.pal;
         let mut open = true;
         egui::Window::new(tr!("Raccourcis")).open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
-            if let Some(i) = socle::ui::raccourcis::editeur(ui, &p, egui::Id::unique("vigie-rac"), "Vigie", &mut self.rac) {
+            if let Some(i) = socle::ui::raccourcis::editeur(ui, &p, egui::Id::unique("vigie-rac"), "Lookout", &mut self.rac) {
                 let e = &self.rac[i];
                 if e.raccourci == e.defaut {
                     self.s.raccourcis.remove(&e.id);
@@ -1386,7 +1386,7 @@ impl App {
         let muted = self.pal.muted;
         egui::Window::new(tr!("Raccourcis clavier")).open(&mut open).collapsible(false).resizable(false).show(&ctx, |ui| {
             // « À propos » : versions de Vigie et du socle compilé dedans
-            ui.label(RichText::new(format!("Vigie {} · socle {}", env!("CARGO_PKG_VERSION"), socle::VERSION)).size(11.5).color(muted));
+            ui.label(RichText::new(format!("Lookout {} · socle {}", env!("CARGO_PKG_VERSION"), socle::VERSION)).size(11.5).color(muted));
             ui.add_space(4.0);
             egui::Grid::new("keys").num_columns(2).spacing(vec2(24.0, 4.0)).show(ui, |ui| {
                 for (k, v) in [
@@ -1774,7 +1774,7 @@ impl App {
                     let kx = if e.enabled { sw.right() - 10.0 } else { sw.left() + 10.0 };
                     ui.painter().circle_filled(pos2(kx, sw.center().y), 7.0, if e.enabled { p.on_accent } else { p.muted });
                     let locked = e.source.needs_admin() && !self.elevated;
-                    let sr = sr.on_hover_text(if locked { tr!("Entrée « tous les utilisateurs » : relance Vigie en admin pour la modifier") } else if e.enabled { tr!("Désactiver au démarrage") } else { tr!("Activer au démarrage") });
+                    let sr = sr.on_hover_text(if locked { tr!("Entrée « tous les utilisateurs » : relance Lookout en admin pour la modifier") } else if e.enabled { tr!("Désactiver au démarrage") } else { tr!("Activer au démarrage") });
                     if sr.clicked() {
                         if locked {
                             acts.push(Action::Elevate);

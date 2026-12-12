@@ -221,7 +221,7 @@ impl App {
             }
             let sub = parts.join(" · ");
             let sr = texte(ui, pos2(r.right() + 18.0, gy + 13.0 * k), Align2::LEFT_CENTER, &sub, f(12.5), p.muted);
-            ui.interact(sr, ui.id().with("regles"), Sense::hover()).on_hover_text(tr!("« Sûr » : orphelin ou démon conçu pour se relancer, inactif depuis plusieurs minutes. Jamais proposés : services, Windows, Vigie, Claude Code, VS Code, Steam, Discord, l’explorateur."));
+            ui.interact(sr, ui.id().with("regles"), Sense::hover()).on_hover_text(tr!("« Sûr » : orphelin ou démon conçu pour se relancer, inactif depuis plusieurs minutes. Jamais proposés : services, Windows, Lookout, Claude Code, VS Code, Steam, Discord, l’explorateur."));
         }
 
         // --- mémoire physique, à l'échelle ---
@@ -439,7 +439,7 @@ impl App {
         let jeux = &self.s.game_peaks;
         ui.interact(rt, ui.id().with("jeux"), Sense::hover()).on_hover_ui(|ui| {
             if jeux.is_empty() {
-                ui.label(tr!("Vigie retient le pic de RAM de chaque jeu lancé depuis Steam, Epic, GOG, Riot, EA, Ubisoft, Xbox…"));
+                ui.label(tr!("Lookout retient le pic de RAM de chaque jeu lancé depuis Steam, Epic, GOG, Riot, EA, Ubisoft, Xbox…"));
                 return;
             }
             let mut v: Vec<&crate::qol::GamePeak> = jeux.values().collect();

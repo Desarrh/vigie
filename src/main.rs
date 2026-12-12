@@ -141,7 +141,7 @@ impl ApplicationHandler<UserEvent> for Runner {
         // 1280 × 800 : le cadrage de la maquette « Chasse » (chasseur + colonne « Avant de jouer »)
         let (w, h) = self.settings.as_ref().and_then(|s| s.window).unwrap_or((1280.0, 800.0));
         let attrs = Window::default_attributes()
-            .with_title("Vigie")
+            .with_title("Lookout")
             .with_inner_size(LogicalSize::new(w.max(820.0), h.max(500.0)))
             .with_min_inner_size(LogicalSize::new(820.0, 500.0))
             .with_window_icon(window_icon());
@@ -173,7 +173,7 @@ impl ApplicationHandler<UserEvent> for Runner {
             let _ = a.waker.set(Box::new(move || {
                 let _ = px.send_event(UserEvent::Sample);
             }));
-            if let Some(msg) = socle::crash::pending_toast("Vigie", "Vigie") {
+            if let Some(msg) = socle::crash::pending_toast(app::nom(), "Lookout") {
                 a.toast(msg, true);
             }
             self.app = Some(a);
@@ -422,8 +422,12 @@ static DEPART: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 fn main() {
     DEPART.get_or_init(Instant::now);
-    socle::crash::install("Vigie", env!("CARGO_PKG_VERSION"));
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // ancien nom « Vigie » : réglages et journal déplacés vers « Lookout » avant toute lecture
+    const CLI: &[&str] = &["--set-taskmgr", "--avant-jeu", "--apres-jeu", "--etat-dev", "--memoire-jeu", "--memoire-jeu-dossier", "--couper-dev"];
+    let cli = args.iter().any(|a| CLI.contains(&a.as_str()));
+    let nom = *app::NOM.get_or_init(|| app::resoudre_nom(cli));
+    socle::crash::install(nom, env!("CARGO_PKG_VERSION"));
     if let Some(i) = args.iter().position(|a| a == "--set-taskmgr") {
         let on = args.get(i + 1).map(|v| v == "on").unwrap_or(false);
         std::process::exit(if sys::set_taskmgr_direct(on).is_ok() { 0 } else { 1 });
@@ -479,7 +483,7 @@ fn main() {
     if socle::testmode::enabled() {
         socle::testmode::low_priority();
     } else if !after_elevate {
-        match socle::instance::start("Vigie", &args) {
+        match socle::instance::start(nom, &args) {
             socle::instance::Start::Forwarded => return,
             socle::instance::Start::Primary(i) => instance = Some(i),
             socle::instance::Start::Alone => {}

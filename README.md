@@ -1,8 +1,10 @@
-<p align="center"><img src="assets/icon.png" width="110" alt="Vigie"></p>
+<p align="center"><img src="assets/icon.png" width="110" alt="Lookout"></p>
 
-<h1 align="center">Vigie</h1>
+<h1 align="center">Lookout</h1>
 
-<p align="center"><a href="https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe"><b>⬇ Télécharger Vigie.exe</b></a> · <a href="https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe"><b>⬇ Download Vigie.exe</b></a></p>
+<p align="center">Formerly Vigie (anciennement Vigie).</p>
+
+<p align="center"><a href="https://github.com/Desarrh/lookout/releases/latest/download/Lookout.exe"><b>⬇ Télécharger Lookout.exe</b></a> · <a href="https://github.com/Desarrh/lookout/releases/latest/download/Lookout.exe"><b>⬇ Download Lookout.exe</b></a></p>
 
 <p align="center">Part of <a href="https://github.com/Desarrh/copper">Copper</a>, a set of small Windows apps · <a href="https://github.com/Desarrh/copper/blob/main/docs/vigie.md">Lookout page with screenshots</a></p>
 
@@ -13,11 +15,11 @@ Habillage du socle : thème sombre, clair ou comme Windows, fond d'image et verr
 
 ## Lancer
 
-[⬇ Télécharger Vigie.exe](https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe), ou le compiler :
+[⬇ Télécharger Lookout.exe](https://github.com/Desarrh/lookout/releases/latest/download/Lookout.exe), ou le compiler :
 
 ```
 cargo build --release
-target\release\vigie.exe        (ou dist\Vigie.exe)
+target\release\Lookout.exe      (ou dist\Lookout.exe)
 ```
 
 Un seul exe (~10,6 Mo), sans installation. Une seule fenêtre : relancer Vigie ramène celle qui est ouverte.
@@ -155,7 +157,7 @@ processus jetables, aucune fenêtre visible, aucune entrée simulée, rien sur s
 
 Vigie is a very light Windows task manager written in Rust, with a built-in **ghost RAM hunter**: it finds what is using memory for nothing and lets you reclaim it.
 
-**Get it:** [⬇ Download Vigie.exe](https://github.com/Desarrh/vigie/releases/latest/download/Vigie.exe) and run it. One file, nothing to install. The interface follows your Windows regional format (English or French); you can change it in the ⋯ menu or the command palette (Ctrl+K).
+**Get it:** [⬇ Download Lookout.exe](https://github.com/Desarrh/lookout/releases/latest/download/Lookout.exe) and run it. One file, nothing to install. The interface follows your Windows regional format (English or French); you can change it in the ⋯ menu or the command palette (Ctrl+K).
 
 - **Processes:** tree or flat list with CPU, memory, disk, GPU, and open ports. End, suspend, or reprioritize from the right-click menu.
 - **RAM hunter:** forgotten dev servers, orphaned processes, build daemons, hidden background apps, idle Docker containers, and the WSL VM. Safe targets come pre-checked; nothing is ended until you confirm.

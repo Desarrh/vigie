@@ -39,7 +39,7 @@ pub struct Etat {
     pub ms: f32,
 }
 
-const JAMAIS: &[&str] = &["ultimate.exe", "vigie.exe"];
+const JAMAIS: &[&str] = &["ultimate.exe", "vigie.exe", "lookout.exe"];
 
 struct Vue {
     raws: Vec<Raw>,

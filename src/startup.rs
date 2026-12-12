@@ -127,7 +127,7 @@ pub fn set_enabled(e: &Entry, on: bool) -> Result<(), String> {
     if r == 0 {
         Ok(())
     } else if r == 5 {
-        Err(socle::tr!("accès refusé — relance Vigie en admin pour les entrées « tous les utilisateurs »").into())
+        Err(socle::tr!("accès refusé — relance Lookout en admin pour les entrées « tous les utilisateurs »").into())
     } else {
         Err(std::io::Error::from_raw_os_error(r as i32).to_string())
     }

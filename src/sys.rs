@@ -542,7 +542,7 @@ fn access_err(what: &str) -> String {
     if is_elevated() {
         tr!("accès refusé (impossible de {what} ce processus protégé)", what = tr!(what))
     } else {
-        tr!("accès refusé — relance Vigie en admin pour {what} ce processus", what = tr!(what))
+        tr!("accès refusé — relance Lookout en admin pour {what} ce processus", what = tr!(what))
     }
 }
 
@@ -785,11 +785,11 @@ pub fn taskmgr_debugger() -> Option<String> {
     (r == 0).then(|| from_wide(&buf))
 }
 
-/// Copie inscrite dans IFEO : `%ProgramFiles%\Vigie\Vigie.exe`. Un exe sous `C:\Dev\…\dist`
+/// Copie inscrite dans IFEO : `%ProgramFiles%\Lookout\Lookout.exe`. Un exe sous `C:\Dev\…\dist`
 /// est modifiable sans droits admin : l'inscrire comme « débogueur » de taskmgr.exe ouvrirait une
 /// porte (n'importe quel programme pourrait le remplacer et être lancé à la place du Gestionnaire).
 pub fn taskmgr_target() -> Option<std::path::PathBuf> {
-    std::env::var_os("ProgramFiles").map(|p| std::path::PathBuf::from(p).join("Vigie").join("Vigie.exe"))
+    std::env::var_os("ProgramFiles").map(|p| std::path::PathBuf::from(p).join("Lookout").join("Lookout.exe"))
 }
 
 /// La copie de Program Files inscrite dans IFEO diffère-t-elle de l'exe en cours ? (lecture des
@@ -807,11 +807,18 @@ pub fn taskmgr_copy_stale() -> bool {
 }
 
 pub fn taskmgr_replaced() -> bool {
-    let Some(d) = taskmgr_debugger() else { return false };
-    let d = d.trim_matches('"').to_string();
+    taskmgr_debugger().is_some_and(|d| debugger_est_nous(&d))
+}
+
+/// Valeur « Debugger » posée par nous : la copie de Program Files, l'exe en cours, ou un
+/// `Vigie.exe` d'avant le renommage (`%ProgramFiles%\Vigie\Vigie.exe`, `C:\Dev\vigie\dist\Vigie.exe`) :
+/// l'option s'affiche alors activée et la décocher efface la valeur.
+fn debugger_est_nous(d: &str) -> bool {
+    let d = d.trim().trim_matches('"');
     let target = taskmgr_target().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
     let me = std::env::current_exe().map(|m| m.to_string_lossy().into_owned()).unwrap_or_default();
-    d.eq_ignore_ascii_case(&target) || d.eq_ignore_ascii_case(&me)
+    let ancien = std::path::Path::new(d).file_name().is_some_and(|f| f.eq_ignore_ascii_case("Vigie.exe"));
+    d.eq_ignore_ascii_case(&target) || d.eq_ignore_ascii_case(&me) || ancien
 }
 
 /// Écrit/efface la clé (admin requis : appelé par une instance relancée avec `--set-taskmgr on|off`).
@@ -919,10 +926,12 @@ pub fn exe_icon(path: &str, large: bool) -> Option<(usize, usize, Vec<u8>)> {
 }
 
 // ---------- Ouvrir / divers ----------
-/// L'explorateur de l'utilisateur (C:\Dev\explorateur) s'il est là, sinon celui de Windows.
+/// Files (anciennement Explorateur, C:\Dev\explorateur) s'il est là, sinon l'explorateur de Windows.
 pub fn find_explorateur() -> Option<std::path::PathBuf> {
     let r = std::path::Path::new(r"C:\Dev\explorateur");
-    [r.join("dist").join("Explorateur.exe"), r.join("target").join("release").join("explorateur.exe")].into_iter().find(|p| p.is_file())
+    [r.join("dist").join("Files.exe"), r.join("dist").join("Explorateur.exe"), r.join("target").join("release").join("Files.exe"), r.join("target").join("release").join("explorateur.exe")]
+        .into_iter()
+        .find(|p| p.is_file())
 }
 
 pub fn open_location(path: &str) {
@@ -973,6 +982,39 @@ mod tests {
         let m = super::ports();
         eprintln!("{} pids, ex: {:?}", m.len(), m.iter().take(3).collect::<Vec<_>>());
         assert!(!m.is_empty());
+    }
+
+    /// Option « remplacer le Gestionnaire » posée avant le renommage : vue comme active.
+    #[test]
+    fn debugger_ancien_vigie() {
+        assert!(super::debugger_est_nous(r#""C:\Dev\vigie\dist\Vigie.exe""#));
+        assert!(super::debugger_est_nous(r#""C:\Program Files\Vigie\Vigie.exe""#));
+        if let Some(t) = super::taskmgr_target() {
+            assert!(super::debugger_est_nous(&format!("\"{}\"", t.display())));
+        }
+        assert!(!super::debugger_est_nous(r#""C:\Tools\procexp64.exe""#));
+    }
+
+    /// Renommage Vigie → Lookout : profil factice aux anciens noms, migré comme au premier démarrage.
+    #[test]
+    fn migration_vers_lookout() {
+        let r = std::env::temp_dir().join(format!("lookout-renommage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&r);
+        let (roaming, local) = (r.join("Roaming"), r.join("Local"));
+        let fichiers = [("settings.json", "{\"langue\":\"fr\"}"), ("journal.jsonl", "{\"t\":1}\n{\"t\":2}\n"), ("releve.json", "[]"), ("veille.json", "{}"), ("mode-jeu.json", "{}")];
+        std::fs::create_dir_all(roaming.join("Vigie")).unwrap();
+        for (f, c) in fichiers {
+            std::fs::write(roaming.join("Vigie").join(f), c).unwrap();
+        }
+        std::fs::create_dir_all(local.join("Vigie").join("fonds")).unwrap();
+        std::fs::write(local.join("Vigie").join("fonds").join("a.png"), [1u8, 2, 3]).unwrap();
+        assert_eq!(socle::paths::migrer_dans(&[roaming.clone(), local.clone()], "Vigie", "Lookout"), socle::paths::Migration::Faite);
+        for (f, c) in fichiers {
+            assert_eq!(std::fs::read_to_string(roaming.join("Lookout").join(f)).unwrap(), c);
+        }
+        assert_eq!(std::fs::read(local.join("Lookout").join("fonds").join("a.png")).unwrap(), [1u8, 2, 3]);
+        assert!(roaming.join("Vigie.migre").is_dir() && local.join("Vigie.migre").is_dir() && !roaming.join("Vigie").exists());
+        let _ = std::fs::remove_dir_all(&r);
     }
 }
 
