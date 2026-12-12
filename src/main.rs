@@ -4,6 +4,7 @@
 mod app;
 mod chasse;
 mod cli;
+mod demo;
 mod docker;
 mod hunter;
 mod journal;

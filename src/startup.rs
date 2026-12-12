@@ -149,6 +149,9 @@ pub fn exe_of(cmd: &str) -> Option<String> {
 }
 
 pub fn list() -> Vec<Entry> {
+    if crate::demo::enabled() {
+        return crate::demo::startup();
+    }
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     let mut out = Vec::new();
     for (src, root, wow) in [(Source::UserRun, HKEY_CURRENT_USER, false), (Source::MachineRun, HKEY_LOCAL_MACHINE, false), (Source::MachineRun32, HKEY_LOCAL_MACHINE, true)] {

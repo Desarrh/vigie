@@ -424,14 +424,20 @@ impl App {
         let docker_running = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let c4 = ctx.clone();
         let docker = crate::docker::spawn(docker_running.clone(), move || c4.request_repaint());
-        let cmd = sampler::spawn(Duration::from_millis(s.interval_ms), s.gpu, move |snap| {
+        let out = move |snap| {
             let _ = tx.send(snap);
             // fenêtre réduite : egui ne relaie plus les demandes de dessin, la boucle est réveillée directement
             match w2.get() {
                 Some(w) => w(),
                 None => c2.request_repaint(),
             }
-        });
+        };
+        let cmd = if crate::demo::enabled() {
+            crate::demo::spawn(out);
+            std::sync::mpsc::channel().0
+        } else {
+            sampler::spawn(Duration::from_millis(s.interval_ms), s.gpu, out)
+        };
         // Icônes et descriptions des exe, chargées à la demande hors du thread d'interface.
         let (icon_tx, irx) = std::sync::mpsc::channel::<Arc<str>>();
         let (itx, icon_rx) = std::sync::mpsc::channel();
@@ -589,7 +595,9 @@ impl App {
     pub fn icon(&mut self, path: &Arc<str>) -> Option<&IconEntry> {
         if !self.icons.contains_key(path) {
             self.icons.insert(path.clone(), IconEntry { tex: None, desc: None });
-            let _ = self.icon_tx.send(path.clone());
+            if !crate::demo::enabled() {
+                let _ = self.icon_tx.send(path.clone());
+            }
         }
         self.icons.get(path)
     }
@@ -609,7 +617,12 @@ impl App {
         }
         let mut latest = None;
         while let Ok(s) = self.rx.try_recv() {
-            latest = Some(s);
+            // démo : chaque mesure compte (courbes remplies d'un coup)
+            if crate::demo::enabled() {
+                self.on_snapshot(s);
+            } else {
+                latest = Some(s);
+            }
         }
         if let Some(snap) = latest {
             self.on_snapshot(snap);
