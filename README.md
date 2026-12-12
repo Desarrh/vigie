@@ -22,7 +22,7 @@ cargo build --release
 target\release\Lookout.exe      (ou dist\Lookout.exe)
 ```
 
-Un seul exe (~10,6 Mo), sans installation. Une seule fenêtre : relancer Vigie ramène celle qui est ouverte.
+Un seul exe (~10,6 Mo), sans installation. Une seule fenêtre : relancer Lookout ramène celle qui est ouverte.
 
 ## Ce qu'il fait
 
@@ -39,10 +39,10 @@ serveurs de dev oubliés (node, python, cargo… qui écoutent sur un port), orp
 arbres lourds et inactifs, VM WSL (`wsl --shutdown`), **Docker** : conteneurs inactifs (`docker stop`) et Docker Desktop
 sans conteneur actif (quitte l'app et arrête sa VM). Docker n'est interrogé que s'il tourne, toutes les 20 s. Les cibles **sûres** sont pré-cochées ; « Nettoyer la sélection » montre la liste et demande confirmation.
 « Toujours ignorer » ajoute une règle à la liste blanche (`nom.exe` ou `nom.exe | fragment de ligne de commande`).
-Jamais proposés : services, Windows, Vigie et ses parents, Claude Code / Claude, VS Code, Cursor, Steam, Discord.
+Jamais proposés : services, Windows, Lookout et ses parents, Claude Code / Claude, VS Code, Cursor, Steam, Discord.
 
 **Journal** (colonne « Avant de jouer ») — Go récupérés jour par jour sur 7 jours, coupable n°1, détail des dernières actions au survol
-(`%APPDATA%\Vigie\journal.jsonl`, 90 jours conservés).
+(`%APPDATA%\Lookout\journal.jsonl`, 90 jours conservés).
 
 **Démarrage** (Ctrl+4) — apps lancées avec Windows (registre Run utilisateur / machine / 32 bits, dossiers Démarrage),
 avec la RAM qu'elles occupent en ce moment ; interrupteur pour les désactiver sans rien désinstaller (même mécanisme que
@@ -56,10 +56,10 @@ port (Entrée), ou Suppr directement. Fini les « EADDRINUSE ».
 
 **Sieste de projet** (V2) — le volet latéral liste les projets en cours sous `C:\Dev\X` (processus dont l'exe ou la ligne
 de commande est dans le dossier). Un clic **endort** tout le projet (processus suspendus et RAM libérée, rien n'est fermé),
-un autre le **réveille** instantanément. Jamais touchés : processus avec fenêtre (l'éditeur), Claude Code, Vigie et ses parents.
+un autre le **réveille** instantanément. Jamais touchés : processus avec fenêtre (l'éditeur), Claude Code, Lookout et ses parents.
 Aussi dans la palette (« Endormir le projet … »).
 
-**Il te manque X Go pour ce jeu** (V3) — Vigie retient le pic de RAM de chaque jeu lancé depuis Steam, Epic, GOG, Riot, EA,
+**Il te manque X Go pour ce jeu** (V3) — Lookout retient le pic de RAM de chaque jeu lancé depuis Steam, Epic, GOG, Riot, EA,
 Ubisoft, Xbox… (section « Jeux » du chasseur). Le mode « avant de jouer » affiche pour le dernier jeu « ça passe » ou
 « il te manque 1,4 Go » (pic + 10 % de marge − RAM disponible).
 
@@ -96,12 +96,12 @@ Tant que la souris survole la liste, l'ordre des lignes se fige (on vise sans qu
 ## Ligne de commande (pour le launcher)
 
 ```
-Vigie.exe --avant-jeu [--json]   sans fenêtre (~1,5 s) : fantômes sûrs, mise en veille des apps en arrière-plan,
+Lookout.exe --avant-jeu [--json]   sans fenêtre (~1,5 s) : fantômes sûrs, mise en veille des apps en arrière-plan,
                                  cache vidé (si admin), plan d'alimentation ; mémorise les apps endormies
-Vigie.exe --apres-jeu [--json]   restaure le plan et réveille les apps endormies (préchargement mémoire) ; ~20 ms
-Vigie.exe --etat-dev             1 ligne JSON (format défini avec Ultimate) : serveurs de dev, Docker, WSL ; ~20–30 ms
-Vigie.exe --memoire-jeu <exe|dossier>  JSON : pic de RAM connu du jeu (ou du plus gros exe sous le dossier) et ce qu'il manque (V3)
-Vigie.exe --couper-dev [--serveurs] [--docker] [--wsl] [--seulement cle1,cle2] [--json]
+Lookout.exe --apres-jeu [--json]   restaure le plan et réveille les apps endormies (préchargement mémoire) ; ~20 ms
+Lookout.exe --etat-dev             1 ligne JSON (format défini avec Ultimate) : serveurs de dev, Docker, WSL ; ~20–30 ms
+Lookout.exe --memoire-jeu <exe|dossier>  JSON : pic de RAM connu du jeu (ou du plus gros exe sous le dossier) et ce qu'il manque (V3)
+Lookout.exe --couper-dev [--serveurs] [--docker] [--wsl] [--seulement cle1,cle2] [--json]
                                  arrête tout (ou ce qui est précisé), sans UAC ; résumé d'une ligne (JSON avec --json)
 ```
 
@@ -120,16 +120,16 @@ Jamais touchés : un arbre avec une fenêtre visible (le jeu, un éditeur), l'ap
 via `npm run tauri dev`), Ultimate.exe, Claude Code, les processus protégés. Docker est arrêté avec `docker desktop stop`
 quand c'est possible, sinon ses processus sont terminés. WSL = `vmmemWSL` seulement (les autres VM Hyper-V ne sont pas touchées).
 Chaque élément de `--etat-dev` a une clé `cle` (`pid:date-de-création` pour un serveur, `docker`, `wsl`) : `--couper-dev --seulement <clés>` ne coupe que ce qui a été montré à l'utilisateur, et refuse un PID réutilisé entre-temps.
-Le résumé texte est aussi écrit dans `%APPDATA%\Vigie\dernier-jeu.txt`.
+Le résumé texte est aussi écrit dans `%APPDATA%\Lookout\dernier-jeu.txt`.
 
 ## Options (menu ⋯)
 
 Langue (automatique selon les formats régionaux de Windows, français ou anglais ; aussi dans la palette Ctrl+K) · Rafraîchissement 0,5 / 1 / 2 / 5 s · GPU par processus on/off · masquer les processus Windows · colonnes ·
-confirmation avant de terminer · **Remplacer le Gestionnaire des tâches** (Ctrl+Maj+Échap ouvre Vigie ; clé
-`Image File Execution Options\taskmgr.exe` vers une copie dans `%ProgramFiles%\Vigie`, admin demandé ; décocher efface la clé et la copie. Si la copie devient plus ancienne que Vigie, un message propose de la mettre à jour. En cas de souci : `Vigie.exe --set-taskmgr off`) ·
+confirmation avant de terminer · **Remplacer le Gestionnaire des tâches** (Ctrl+Maj+Échap ouvre Lookout ; clé
+`Image File Execution Options\taskmgr.exe` vers une copie dans `%ProgramFiles%\Lookout`, admin demandé ; décocher efface la clé et la copie. Si la copie devient plus ancienne que Lookout, un message propose de la mettre à jour. En cas de souci : `Lookout.exe --set-taskmgr off`) ·
 relancer en administrateur.
 
-Réglages et liste blanche : `%APPDATA%\Vigie\settings.json`. Plantages : `%APPDATA%\Vigie\crash.log`.
+Réglages et liste blanche : `%APPDATA%\Lookout\settings.json`. Plantages : `%APPDATA%\Lookout\crash.log`.
 
 ## Pourquoi c'est léger
 
@@ -137,7 +137,7 @@ Réglages et liste blanche : `%APPDATA%\Vigie\settings.json`. Plantages : `%APPD
   comme System Informer. Chemins et lignes de commande lus une fois par processus et mis en cache.
 - **Aucun polling inutile** : un thread mesure à l'intervalle choisi puis dort sur un canal ; l'interface ne redessine qu'à réception
   d'une mesure ou d'une action. Fenêtre réduite, ou jeu / vidéo en plein écran → une mesure toutes les 10 s, sans compteurs GPU, disque ni réseau, et aucune image.
-- **Rendu CPU** (egui + softbuffer, pas de contexte GPU) : pas de ~150 Mo de pilote, et Vigie ne réveille jamais la carte graphique pendant un jeu.
+- **Rendu CPU** (egui + softbuffer, pas de contexte GPU) : pas de ~150 Mo de pilote, et Lookout ne réveille jamais la carte graphique pendant un jeu.
 - GPU / disque / réseau via une seule requête PDH. Ports via IP Helper (~0,5 ms).
 
 Mesures (`tools\mesure.ps1`, détail dans [STACK.md](STACK.md) §7) : fenêtre ouverte **~35 Mo** privés et 1 à 2,5 % d'un cœur ; réduite **~13 Mo** et **0,08 %** ; première image en ~0,1 s ; recherche < 1 ms par frappe.
@@ -149,13 +149,13 @@ Le coût détaillé s'affiche en survolant « mesure … ms » dans la barre d'�
 quelques mesures, l'enregistre puis quitte. Options : `VIGIE_VIEW=hunter|perf|startup`, `VIGIE_SELECT=nom.exe`,
 `VIGIE_PALETTE=1`, `VIGIE_GAME=1`, `VIGIE_BB=1` (boîte noire épinglée), `VIGIE_SIZE=1240x780`, `VIGIE_DUMP=nom.exe` (écrit `x.png.txt`).
 
-`VIGIE_DATA_DIR=dossier` remplace `%APPDATA%\Vigie` (réglages, journal, veille.json) : les tests ne touchent jamais
+`VIGIE_DATA_DIR=dossier` remplace `%APPDATA%\Lookout` (réglages, journal, veille.json) : les tests ne touchent jamais
 aux données de l'utilisateur. Règle commune (DIRECTION.md, règle n°0) : un test ne dérange jamais l'utilisateur —
 processus jetables, aucune fenêtre visible, aucune entrée simulée, rien sur ses apps ni ses réglages Windows.
 
 ## English
 
-Vigie is a very light Windows task manager written in Rust, with a built-in **ghost RAM hunter**: it finds what is using memory for nothing and lets you reclaim it.
+Lookout is a very light Windows task manager written in Rust, with a built-in **ghost RAM hunter**: it finds what is using memory for nothing and lets you reclaim it.
 
 **Get it:** [⬇ Download Lookout.exe](https://github.com/Desarrh/lookout/releases/latest/download/Lookout.exe) and run it. One file, nothing to install. The interface follows your Windows regional format (English or French); you can change it in the ⋯ menu or the command palette (Ctrl+K).
 
@@ -169,7 +169,7 @@ Vigie is a very light Windows task manager written in Rust, with a built-in **gh
 - **Flight recorder:** hover a performance graph to see the top five processes at that moment.
 - **Startup apps:** see how much RAM each one uses and turn it off without uninstalling it.
 
-Vigie renders on the CPU, so it never wakes your graphics card while you play. It uses about 37 MB of RAM with the window open and 13 MB when minimized.
+Lookout renders on the CPU, so it never wakes your graphics card while you play. It uses about 37 MB of RAM with the window open and 13 MB when minimized.
 
 Command-line options for other apps (`--avant-jeu`, `--apres-jeu`, `--etat-dev`, `--couper-dev`) are documented [above](#ligne-de-commande-pour-le-launcher); their output is in French.
 
