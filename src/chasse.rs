@@ -14,8 +14,6 @@ use socle::tr;
 /// Largeur de la colonne « Avant de jouer » et écart avec le panneau principal (maquette).
 pub const COL_JEU: f32 = 392.0;
 pub const ECART: f32 = 16.0;
-/// Arrondi des deux panneaux de verre (identité VIGIE).
-pub const ARRONDI: f32 = 10.0;
 
 const GO: f64 = 1024.0 * 1024.0 * 1024.0;
 const MO: f64 = 1024.0 * 1024.0;
@@ -32,8 +30,13 @@ fn fd(t: f32) -> FontId {
 fn mono(t: f32) -> FontId {
     FontId::monospace(t)
 }
-fn cr(r: f32) -> CornerRadius {
-    CornerRadius::same(r as u8)
+/// Facteur des rayons : coins choisis dans Apparence / 10 (rayon de l'identité VIGIE), mis à jour
+/// à chaque image ; 1 sans personnalisation.
+pub static COINS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+pub fn cr(r: f32) -> CornerRadius {
+    let k = f32::from_bits(COINS.load(std::sync::atomic::Ordering::Relaxed));
+    CornerRadius::same((r * k).round().clamp(0.0, 255.0) as u8)
 }
 pub fn hl(ui: &Ui, x0: f32, x1: f32, y: f32, c: Color32) {
     ui.painter().hline(x0..=x1, y, Stroke::new(1.0, c));
@@ -182,13 +185,15 @@ impl App {
     /// `m` : le panneau de verre entier (les onglets sont déjà dessinés en haut).
     pub fn draw_hunter(&mut self, ui: &mut Ui, m: Rect) {
         let p = self.pal;
+        // positions verticales × taille du texte (1 sans personnalisation)
+        let k = self.k();
         let (x0, x1) = (m.left() + 24.0, m.right() - 24.0);
         let mut acts: Vec<Action> = Vec::new();
         let total: u64 = self.ghosts.iter().map(|g| g.ram).sum();
         let (sel, sel_ram) = self.coches();
 
         // --- la réponse : combien, et ce qui reste à décider ---
-        let gy = m.top() + 92.0;
+        let gy = m.top() + 92.0 * k;
         let r = texte(ui, pos2(x0, gy), Align2::LEFT_CENTER, &go(total), fd(42.0), p.text);
         if self.ghosts.is_empty() {
             texte(ui, pos2(r.right() + 18.0, gy), Align2::LEFT_CENTER, tr!("rien à récupérer"), f(16.0), p.muted);
@@ -215,13 +220,13 @@ impl App {
                 parts.push(tr!("à décider : {x}", x = liste));
             }
             let sub = parts.join(" · ");
-            let sr = texte(ui, pos2(r.right() + 18.0, gy + 13.0), Align2::LEFT_CENTER, &sub, f(12.5), p.muted);
+            let sr = texte(ui, pos2(r.right() + 18.0, gy + 13.0 * k), Align2::LEFT_CENTER, &sub, f(12.5), p.muted);
             ui.interact(sr, ui.id().with("regles"), Sense::hover()).on_hover_text(tr!("« Sûr » : orphelin ou démon conçu pour se relancer, inactif depuis plusieurs minutes. Jamais proposés : services, Windows, Vigie, Claude Code, VS Code, Steam, Discord, l’explorateur."));
         }
 
         // --- mémoire physique, à l'échelle ---
-        let by = m.top() + 146.0;
-        let mut ly = by + 12.0 + 22.0 + 34.0;
+        let by = m.top() + 146.0 * k;
+        let mut ly = by + 12.0 * k + 22.0 + 34.0;
         if let Some(snap) = self.snap.clone() {
             let t = &snap.totals;
             let tot = t.mem_total.max(1);
@@ -236,7 +241,7 @@ impl App {
                 None => tr!("{t} {u} · {a} utilisés · {d} disponibles", t = go1(tot), u = u_go(), a = go1(t.mem_used), d = go1(dispo)),
             };
             texte(ui, pos2(x1, by), Align2::RIGHT_CENTER, &droite, f(11.5), p.muted);
-            let bar = Rect::from_min_max(pos2(x0, by + 12.0), pos2(x1, by + 34.0));
+            let bar = Rect::from_min_max(pos2(x0, by + 12.0 * k), pos2(x1, by + 34.0 * k));
             let mut segs: Vec<(&str, u64, Color32)> = vec![(tr!("Tes apps"), apps, p.text.gamma_multiply(0.62)), (tr!("Windows et services"), windows, p.text.gamma_multiply(0.36)), (tr!("Fantômes"), fant, p.accent)];
             match t.standby {
                 Some(sb) => {
@@ -255,52 +260,59 @@ impl App {
             // graduations : tous les 8 Go (4 ou 2 sur une petite machine), la dernière écrite en entier
             let tot_go = tot as f64 / GO;
             let pas = if tot_go > 32.0 { 8.0 } else if tot_go > 12.0 { 4.0 } else { 2.0 };
-            let fin = texte(ui, pos2(bar.right(), bar.bottom() + 7.0), Align2::RIGHT_TOP, &format!("{} {}", go1(tot), u_go()), f(10.0), p.muted);
+            let fin = texte(ui, pos2(bar.right(), bar.bottom() + 7.0 * k), Align2::RIGHT_TOP, &format!("{} {}", go1(tot), u_go()), f(10.0), p.muted);
             let mut g = 0.0;
             while g < tot_go {
                 let tx = bar.left() + bar.width() * (g / tot_go) as f32;
-                vl(ui, tx, bar.bottom() + 1.0, bar.bottom() + 5.0, p.muted);
+                vl(ui, tx, bar.bottom() + 1.0 * k, bar.bottom() + 5.0 * k, p.muted);
                 if tx + 12.0 < fin.left() {
-                    texte(ui, pos2(tx, bar.bottom() + 7.0), if g == 0.0 { Align2::LEFT_TOP } else { Align2::CENTER_TOP }, &format!("{g:.0}"), f(10.0), p.muted);
+                    texte(ui, pos2(tx, bar.bottom() + 7.0 * k), if g == 0.0 { Align2::LEFT_TOP } else { Align2::CENTER_TOP }, &format!("{g:.0}"), f(10.0), p.muted);
                 }
                 g += pas;
             }
-            vl(ui, bar.right(), bar.bottom() + 1.0, bar.bottom() + 5.0, p.muted);
+            vl(ui, bar.right(), bar.bottom() + 1.0 * k, bar.bottom() + 5.0 * k, p.muted);
             let mut lx = x0;
-            ly = bar.bottom() + 34.0;
+            ly = bar.bottom() + 34.0 * k;
             for (t, v, c) in &segs {
+                // ne tient plus sur la ligne (texte agrandi) : à la ligne
+                let val = format!("{} {}", go1(*v), u_go());
+                let large = 22.0 + galley(ui, t, f(12.0), p.text).size().x + galley(ui, &val, fb(12.0), p.text).size().x;
+                if lx > x0 && lx + large > x1 {
+                    lx = x0;
+                    ly += 20.0 * k;
+                }
                 let sq = Rect::from_min_size(pos2(lx, ly - 5.0), vec2(10.0, 10.0));
                 ui.painter().rect_filled(sq, cr(2.0), *c);
                 ui.painter().rect_stroke(sq, cr(2.0), Stroke::new(1.0, p.border), StrokeKind::Inside);
                 let a = texte(ui, pos2(lx + 16.0, ly), Align2::LEFT_CENTER, t, f(12.0), p.text);
-                let b = texte(ui, pos2(a.right() + 6.0, ly), Align2::LEFT_CENTER, &format!("{} {}", go1(*v), u_go()), fb(12.0), p.text);
+                let b = texte(ui, pos2(a.right() + 6.0, ly), Align2::LEFT_CENTER, &val, fb(12.0), p.text);
                 lx = b.right() + 22.0;
             }
         }
-        let y = ly + 22.0;
+        let y = ly + 22.0 * k;
         hl(ui, m.left(), m.right(), y, p.border);
 
         // --- coupables groupés (défilent entre la barre de mémoire et la barre d'action) ---
-        let ay = m.bottom() - 52.0;
-        let liste = Rect::from_min_max(pos2(m.left(), y + 1.0), pos2(m.right(), ay - 1.0));
+        let ay = m.bottom() - 52.0 * k;
+        let liste = Rect::from_min_max(pos2(m.left(), y + 1.0 * k), pos2(m.right(), ay - 1.0));
         let mut lu = ui.new_child(egui::UiBuilder::new().max_rect(liste));
         lu.set_clip_rect(liste.intersect(ui.clip_rect()));
         let groupes: Vec<(Kind, Vec<Ghost>)> = Kind::ORDER.iter().map(|k| (*k, self.ghosts.iter().filter(|g| g.kind == *k).cloned().collect::<Vec<_>>())).filter(|(_, v)| !v.is_empty()).collect();
-        let hauteur: f32 = 3.0 + groupes.iter().enumerate().map(|(i, (_, v))| if i > 0 { 6.0 } else { 0.0 } + 26.0 + 42.0 * v.len() as f32).sum::<f32>() + 8.0;
+        let hauteur: f32 = 3.0 + groupes.iter().enumerate().map(|(i, (_, v))| if i > 0 { 6.0 * k } else { 0.0 } + 26.0 * k + 42.0 * k * v.len() as f32).sum::<f32>() + 8.0;
         egui::ScrollArea::vertical().id_salt("chasse").auto_shrink([false, false]).show(&mut lu, |ui| {
             let (zone, _) = ui.allocate_exact_size(vec2(liste.width(), hauteur), Sense::hover());
             let mut y = zone.top() + 3.0;
             let mut basculer: Option<Key> = None;
             for (gi, (kind, items)) in groupes.iter().enumerate() {
                 if gi > 0 {
-                    y += 6.0;
+                    y += 6.0 * k;
                 }
                 let somme: u64 = items.iter().map(|g| g.ram).sum();
-                texte(ui, pos2(x0, y + 14.0), Align2::LEFT_CENTER, &kind.label().to_uppercase(), fb(10.5), p.muted);
-                texte(ui, pos2(x1 - 112.0, y + 14.0), Align2::RIGHT_CENTER, &mo(somme), f(11.0), p.muted);
-                y += 26.0;
+                texte(ui, pos2(x0, y + 14.0 * k), Align2::LEFT_CENTER, &kind.label().to_uppercase(), fb(10.5), p.muted);
+                texte(ui, pos2(x1 - 112.0 * k, y + 14.0 * k), Align2::RIGHT_CENTER, &mo(somme), f(11.0), p.muted);
+                y += 26.0 * k;
                 for g in items {
-                    let rr = Rect::from_min_max(pos2(m.left() + 8.0, y), pos2(m.right() - 8.0, y + 42.0));
+                    let rr = Rect::from_min_max(pos2(m.left() + 8.0, y), pos2(m.right() - 8.0, y + 42.0 * k));
                     if ui.is_rect_visible(rr) {
                         let on = self.checked.get(&g.key).copied().unwrap_or(false);
                         let resp = ui.interact(rr, ui.id().with(("fantome", g.key)), Sense::click());
@@ -309,19 +321,19 @@ impl App {
                         if survol && !resp.hovered() {
                             ui.painter().rect_filled(rr, cr(6.0), p.hover_bg);
                         }
-                        case(ui, pos2(x0 + 7.0, y + 15.0), on, &p);
+                        case(ui, pos2(x0 + 7.0, y + 15.0 * k), on, &p);
                         let nom = if g.count > 1 { format!("{} ×{}", g.name, g.count) } else { g.name.clone() };
-                        let gn = socle::ui::trunc(ui, &nom, fb(13.0), p.text, x1 - 140.0 - (x0 + 28.0));
-                        ui.painter().galley(pos2(x0 + 28.0, y + 15.0 - gn.size().y / 2.0), gn, p.text);
-                        let gr = socle::ui::trunc(ui, &g.reason, f(11.5), p.muted, x1 - 140.0 - (x0 + 28.0));
-                        ui.painter().galley(pos2(x0 + 28.0, y + 30.0 - gr.size().y / 2.0), gr, p.muted);
-                        texte(ui, pos2(x1 - 112.0, y + 15.0), Align2::RIGHT_CENTER, &mo(g.ram), fb(13.0), p.text);
-                        texte(ui, pos2(x1 - 112.0, y + 30.0), Align2::RIGHT_CENTER, if g.safe { tr!("sûr") } else { tr!("à décider") }, f(11.0), if g.safe { p.accent } else { p.muted });
+                        let gn = socle::ui::trunc(ui, &nom, fb(13.0), p.text, x1 - 140.0 * k - (x0 + 28.0));
+                        ui.painter().galley(pos2(x0 + 28.0, y + 15.0 * k - gn.size().y / 2.0), gn, p.text);
+                        let gr = socle::ui::trunc(ui, &g.reason, f(11.5), p.muted, x1 - 140.0 * k - (x0 + 28.0));
+                        ui.painter().galley(pos2(x0 + 28.0, y + 30.0 * k - gr.size().y / 2.0), gr, p.muted);
+                        texte(ui, pos2(x1 - 112.0 * k, y + 15.0 * k), Align2::RIGHT_CENTER, &mo(g.ram), fb(13.0), p.text);
+                        texte(ui, pos2(x1 - 112.0 * k, y + 30.0 * k), Align2::RIGHT_CENTER, if g.safe { tr!("sûr") } else { tr!("à décider") }, f(11.0), if g.safe { p.accent } else { p.muted });
                         let mut sur_lien = false;
                         if survol {
                             // « Toujours ignorer » et « Détail » (ou le remède direct : WSL, Docker)
                             let ig = galley(ui, tr!("Toujours ignorer"), f(11.5), p.text);
-                            let ri = Rect::from_min_size(pos2(x1 - ig.size().x, y + 15.0 - ig.size().y / 2.0), ig.size());
+                            let ri = Rect::from_min_size(pos2(x1 - ig.size().x, y + 15.0 * k - ig.size().y / 2.0), ig.size());
                             let a = ui.interact(ri.expand(2.0), ui.id().with(("ignorer", g.key)), Sense::click());
                             ui.painter().galley(ri.min, ig, if a.hovered() { p.accent } else { p.text });
                             if a.on_hover_text(tr!("Liste blanche : « {x} »", x = g.rule)).clicked() {
@@ -334,7 +346,7 @@ impl App {
                                 Fix::DockerQuit => (tr!("Quitter Docker"), Action::Clean(vec![g.key])),
                             };
                             let dg = galley(ui, lib, f(11.5), p.muted);
-                            let rd = Rect::from_min_size(pos2(x1 - dg.size().x, y + 30.0 - dg.size().y / 2.0), dg.size());
+                            let rd = Rect::from_min_size(pos2(x1 - dg.size().x, y + 30.0 * k - dg.size().y / 2.0), dg.size());
                             let b = ui.interact(rd.expand(2.0), ui.id().with(("detail", g.key)), Sense::click());
                             ui.painter().galley(rd.min, dg, if b.hovered() { p.accent } else { p.muted });
                             if b.clicked() {
@@ -353,7 +365,7 @@ impl App {
                             basculer = Some(g.key);
                         }
                     }
-                    y += 42.0;
+                    y += 42.0 * k;
                 }
             }
             if let Some(k) = basculer {
@@ -406,13 +418,14 @@ impl App {
 
     pub fn draw_avant_jeu(&mut self, ui: &mut Ui, rp: Rect) {
         let p = self.pal;
+        let k = self.k();
         let (x0, x1) = (rp.left() + 22.0, rp.right() - 22.0);
         let w = x1 - x0;
         let mut acts: Vec<Action> = Vec::new();
-        let mut y = rp.top() + 26.0;
+        let mut y = rp.top() + 26.0 * k;
         texte(ui, pos2(x0, y), Align2::LEFT_CENTER, &tr!("Avant de jouer").to_uppercase(), fb(10.5), p.muted);
-        texte(ui, pos2(x1, y), Align2::RIGHT_CENTER, "Ctrl+G", f(11.5), p.muted);
-        y += 28.0;
+        texte(ui, pos2(x1, y), Align2::RIGHT_CENTER, &self.touches("game"), f(11.5), p.muted);
+        y += 28.0 * k;
 
         // --- le dernier jeu : son pic, la RAM disponible maintenant et après nettoyage ---
         let safe = self.safe_ghosts();
@@ -445,7 +458,7 @@ impl App {
                 }
             });
         });
-        y += 22.0;
+        y += 22.0 * k;
         if let Some(g) = &jeu {
             let mut sous = vec![tr!("dernier jeu vu le {d}", d = date_courte(g.seen))];
             if let Some(b) = boutique(&g.path) {
@@ -455,7 +468,7 @@ impl App {
             let gs = socle::ui::trunc(ui, &sous.join(" · "), f(12.0), p.muted, w);
             ui.painter().galley(pos2(x0, y - gs.size().y / 2.0), gs, p.muted);
         }
-        y += 26.0;
+        y += 26.0 * k;
         let besoin = jeu.as_ref().map(|g| g.peak + g.peak / 10);
         let apres = dispo + safe_ram;
         let mut barres: Vec<(&str, u64, Color32)> = Vec::new();
@@ -471,11 +484,11 @@ impl App {
         for (t, v, c) in &barres {
             texte(ui, pos2(x0, y), Align2::LEFT_CENTER, t, f(12.0), p.text);
             texte(ui, pos2(x1, y), Align2::RIGHT_CENTER, &format!("{} {}", go1(*v), u_go()), fb(12.5), p.text);
-            let b = Rect::from_min_size(pos2(x0, y + 10.0), vec2(w, 9.0));
+            let b = Rect::from_min_size(pos2(x0, y + 10.0 * k), vec2(w, 9.0));
             ui.painter().rect_filled(b, cr(0.0), p.text.gamma_multiply(0.07));
             let lw = (w * (*v as f64 / GO) as f32 / echelle).min(w);
             ui.painter().rect_filled(Rect::from_min_size(b.min, vec2(lw, 9.0)), cr(0.0), *c);
-            y += 38.0;
+            y += 38.0 * k;
         }
         if let Some(b) = besoin {
             let bxn = x0 + w * ((b as f64 / GO) as f32 / echelle).min(1.0);
@@ -493,28 +506,28 @@ impl App {
             g += pas;
         }
         if let Some(b) = besoin {
-            y += 22.0;
+            y += 22.0 * k;
             let manque = b.saturating_sub(dispo);
             if manque > 0 {
                 texte(ui, pos2(x0, y), Align2::LEFT_CENTER, &tr!("Il te manque {s}.", s = go(manque)), fb(15.0), p.live);
-                y += 20.0;
+                y += 20.0 * k;
                 let reste = b.saturating_sub(apres);
                 let t = if reste == 0 { tr!("Après nettoyage : ça passe, avec {s} de marge.", s = go(apres - b)) } else { tr!("Après nettoyage : il manque encore {s}.", s = go(reste)) };
                 texte(ui, pos2(x0, y), Align2::LEFT_CENTER, &t, f(12.5), p.text);
             } else {
                 texte(ui, pos2(x0, y), Align2::LEFT_CENTER, &tr!("Ça passe, avec {s} de marge.", s = go(dispo - b)), fb(15.0), p.add);
-                y += 20.0;
+                y += 20.0 * k;
             }
-            y += 20.0;
+            y += 20.0 * k;
         } else {
-            y += 22.0;
+            y += 22.0 * k;
         }
         hl(ui, x0, x1, y, p.border);
-        y += 18.0;
+        y += 18.0 * k;
 
         // --- ce que fait le mode jeu : quatre étapes réelles, un clic les inclut ou les exclut ---
         texte(ui, pos2(x0, y), Align2::LEFT_CENTER, &tr!("Ce que fait le mode jeu").to_uppercase(), fb(10.5), p.muted);
-        y += 12.0;
+        y += 12.0 * k;
         let veille = self.trim_candidates();
         let mut noms: Vec<String> = Vec::new();
         let mut veille_ws = 0u64;
@@ -559,23 +572,23 @@ impl App {
         ];
         let mut bascule = None;
         for (i, (choisi, utile, t, sub)) in etapes.iter().enumerate() {
-            let rr = Rect::from_min_max(pos2(x0 - 8.0, y + 2.0), pos2(x1 + 8.0, y + 38.0));
+            let rr = Rect::from_min_max(pos2(x0 - 8.0, y + 2.0 * k), pos2(x1 + 8.0, y + 38.0 * k));
             let resp = ui.interact(rr, ui.id().with(("etape", i)), Sense::click());
             anim::fond(ui, rr, &resp, false, p.hover_bg, p.sel_bg, cr(6.0));
             let actif = *choisi && *utile;
             let c = if actif { p.text } else { p.muted };
-            texte(ui, pos2(x0, y + 12.0), Align2::LEFT_CENTER, &(i + 1).to_string(), mono(12.0), p.muted);
-            let rt = texte(ui, pos2(x0 + 18.0, y + 12.0), Align2::LEFT_CENTER, t, f(13.0), c);
+            texte(ui, pos2(x0, y + 12.0 * k), Align2::LEFT_CENTER, &(i + 1).to_string(), mono(12.0), p.muted);
+            let rt = texte(ui, pos2(x0 + 18.0, y + 12.0 * k), Align2::LEFT_CENTER, t, f(13.0), c);
             if !*choisi {
                 // exclue par l'utilisateur : barrée
-                hl(ui, rt.left(), rt.right(), rt.center().y + 1.0, p.muted);
+                hl(ui, rt.left(), rt.right(), rt.center().y + 1.0 * k, p.muted);
             }
             let g = socle::ui::trunc(ui, sub, f(11.5), p.muted, w - 18.0);
-            ui.painter().galley(pos2(x0 + 18.0, y + 28.0 - g.size().y / 2.0), g, p.muted);
+            ui.painter().galley(pos2(x0 + 18.0, y + 28.0 * k - g.size().y / 2.0), g, p.muted);
             if resp.on_hover_text(if *choisi { tr!("Inclus : cliquer pour l’exclure") } else { tr!("Exclu : cliquer pour l’inclure") }).clicked() {
                 bascule = Some(i);
             }
-            y += 40.0;
+            y += 40.0 * k;
         }
         match bascule {
             Some(0) => self.s.game_kill = !self.s.game_kill,
@@ -584,8 +597,8 @@ impl App {
             Some(3) => self.s.game_power = !self.s.game_power,
             _ => {}
         }
-        y += 6.0;
-        let bt = Rect::from_min_size(pos2(x0, y), vec2(w, 34.0));
+        y += 6.0 * k;
+        let bt = Rect::from_min_size(pos2(x0, y), vec2(w, 34.0 * k));
         let resp = ui.interact(bt, ui.id().with("mode-jeu"), Sense::click());
         let base = if self.game_active { p.live } else { p.accent };
         let fond = if resp.is_pointer_button_down_on() { theme::blend(base, p.text, 0.15) } else if resp.hovered() { theme::blend(base, Color32::WHITE, 0.08) } else { base };
@@ -594,15 +607,15 @@ impl App {
         icone(ui, pos2(bt.left() + 18.0, bt.center().y), 16.0, Icon::Gamepad, fg);
         texte(ui, pos2(bt.left() + 36.0, bt.center().y), Align2::LEFT_CENTER, if self.game_active { tr!("Quitter le mode jeu") } else { tr!("Lancer le mode jeu") }, fb(13.5), fg);
         if !self.game_active {
-            texte(ui, pos2(bt.right() - 12.0, bt.center().y), Align2::RIGHT_CENTER, "Ctrl+G", f(11.5), fg.gamma_multiply(0.75));
+            texte(ui, pos2(bt.right() - 12.0, bt.center().y), Align2::RIGHT_CENTER, &self.touches("game"), f(11.5), fg.gamma_multiply(0.75));
         }
         let aide = if self.game_active { tr!("Restaure le plan d’alimentation et réveille les apps mises en veille") } else { tr!("« Quitter » restaure le plan et réveille les apps.") };
         if resp.on_hover_text(aide).clicked() {
             acts.push(if self.game_active { Action::GameExit } else { Action::GameMode });
         }
-        y = bt.bottom() + 18.0;
+        y = bt.bottom() + 18.0 * k;
         hl(ui, x0, x1, y, p.border);
-        y += 18.0;
+        y += 18.0 * k;
 
         // --- journal de la semaine ---
         let now = crate::journal::now();
@@ -621,7 +634,7 @@ impl App {
         let semaine: u64 = jours.iter().sum();
         texte(ui, pos2(x0, y), Align2::LEFT_CENTER, &tr!("Récupéré · 7 derniers jours").to_uppercase(), fb(10.5), p.muted);
         texte(ui, pos2(x1, y), Align2::RIGHT_CENTER, &go(semaine), fb(12.5), p.text);
-        let g = Rect::from_min_max(pos2(x0 + 26.0, y + 16.0), pos2(x1, rp.bottom() - 58.0));
+        let g = Rect::from_min_max(pos2(x0 + 26.0, y + 16.0 * k), pos2(x1, rp.bottom() - 58.0));
         if g.height() >= 40.0 {
             let max = jours.iter().copied().max().unwrap_or(0) as f64 / GO;
             let haut = if max <= 1.0 { 1.0 } else if max <= 2.0 { 2.0 } else { (max / 5.0).ceil() * 5.0 };

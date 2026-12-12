@@ -104,6 +104,8 @@ pub struct Settings {
     pub langue: String,
     /// habillage du socle : thème, fond d'image, verre, accent
     pub apparence: socle::theme::Apparence,
+    /// raccourcis modifiés (id → texte de `Raccourci::texte`, null = aucun) ; absent = défaut
+    pub raccourcis: std::collections::BTreeMap<String, Option<String>>,
 }
 
 impl Default for Settings {
@@ -133,6 +135,7 @@ impl Default for Settings {
             dev_root: r"C:\Dev".into(),
             langue: String::new(),
             apparence: Default::default(),
+            raccourcis: Default::default(),
         }
     }
 }
@@ -325,6 +328,9 @@ pub struct App {
     pub help: bool,
     /// fenêtre « Apparence » (habillage du socle)
     pub apparence_ouverte: bool,
+    /// fenêtre « Raccourcis » (éditeur) et raccourcis réglables en vigueur
+    pub raccourcis_ouverts: bool,
+    pub rac: Vec<socle::ui::raccourcis::Entree>,
     /// habillage du socle : thème, fond, verre, accent (identité VIGIE)
     pub hab: socle::theme::Habillage,
     /// plan d'alimentation actif (nom, déjà au maximum), relu au plus toutes les 30 s
@@ -394,17 +400,22 @@ impl App {
                 }
             }
         }
-        let mut hab = theme::Habillage::new(ctx, theme::identite::VIGIE, s.apparence.clone(), true);
-        if socle::testmode::enabled() || std::env::var_os("VIGIE_CAPTURE").is_some() {
-            // règle n° 0 : pas d'écriture dans le cache des fonds de la vraie appli
-            hab.set_dossier_cache("VigieTest");
-        }
-        let pal = *hab.palette();
+        // espacements de Vigie posés avant l'habillage : la densité (Apparence) part de ceux-ci
         ctx.all_styles_mut(|st| {
             st.spacing.item_spacing = egui::vec2(8.0, 6.0);
             st.spacing.button_padding = egui::vec2(10.0, 5.0);
             st.interaction.tooltip_delay = 0.35;
         });
+        let mut hab = theme::Habillage::new(ctx, theme::identite::VIGIE, s.apparence.clone(), true);
+        if socle::testmode::enabled() || std::env::var_os("VIGIE_CAPTURE").is_some() {
+            // règle n° 0 : pas d'écriture dans le cache des fonds de la vraie appli
+            hab.set_dossier_cache("VigieTest");
+            let d = std::env::temp_dir().join("VigieTest");
+            hab.set_dossier_socle(d.join("Socle"));
+            hab.set_fichier_centre(d.join("niveau-ecran.txt"));
+        }
+        let rac = crate::ui::raccourcis(&s);
+        let pal = *hab.palette();
         let (tx, rx) = std::sync::mpsc::channel();
         let c2 = ctx.clone();
         let waker: Waker = Arc::new(std::sync::OnceLock::new());
@@ -477,6 +488,8 @@ impl App {
             startup_ram: HashMap::new(),
             help: false,
             apparence_ouverte: false,
+            raccourcis_ouverts: false,
+            rac,
             hab,
             power: None,
             game_active,
@@ -656,6 +669,13 @@ impl App {
         if !self.palette.is_open() && self.hist.cpu.0.len() == 2 {
             if std::env::var_os("VIGIE_GAME").is_some() {
                 self.confirm = Some(Confirm::Game);
+            }
+            // captures : `VIGIE_APPARENCE` / `VIGIE_RACCOURCIS` ouvrent ces fenêtres
+            if std::env::var_os("VIGIE_APPARENCE").is_some() {
+                self.apparence_ouverte = true;
+            }
+            if std::env::var_os("VIGIE_RACCOURCIS").is_some() {
+                self.raccourcis_ouverts = true;
             }
             if std::env::var_os("VIGIE_BB").is_some() {
                 self.bb_pin = Some((crate::qol::Metric::Mem, 0));

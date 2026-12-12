@@ -27,7 +27,6 @@ fn icon_label(ui: &mut Ui, icon: Icon, text: impl Into<String>, size: f32, color
     .inner
 }
 
-const ROW_H: f32 = 28.0;
 
 fn trunc(ui: &Ui, text: &str, font: FontId, color: Color32, max_w: f32) -> Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
@@ -100,20 +99,35 @@ fn heat(col: Col, p: &Proc, agg: Option<&crate::app::Agg>, ncpu: u32) -> f32 {
 }
 
 impl App {
+    /// Taille du texte (au moins 1 : les positions suivent un texte agrandi, jamais rétréci).
+    pub fn k(&self) -> f32 {
+        self.hab.apparence.taille_texte.max(1.0)
+    }
+
+    /// Hauteur d'une ligne de processus : celle de l'identité (28) × densité × taille du texte.
+    fn ligne(&self) -> f32 {
+        (self.hab.ligne() * self.k()).round()
+    }
+
     pub fn draw(&mut self, ui: &mut Ui) {
         if self.rows_dirty {
             self.rebuild_rows();
         }
         let p = self.pal;
         let s = ui.max_rect();
+        chasse::COINS.store((f32::from(self.hab.arrondi()) / f32::from(socle::theme::identite::VIGIE.perso.arrondi)).to_bits(), std::sync::atomic::Ordering::Relaxed);
+        // marges × densité, colonne « Avant de jouer » × taille du texte
+        let (k, d) = (self.k(), self.hab.densite());
+        let (marge, ecart, col) = ((20.0 * d).round(), (chasse::ECART * d).round(), (chasse::COL_JEU * k).round());
+        let rayon = f32::from(self.hab.arrondi());
         // maquette « Chasse » : panneau principal + colonne « Avant de jouer » (vue Chasseur, fenêtre assez grande)
-        let jeu = self.s.view == View::Hunter && s.width() >= 1100.0 && s.height() >= 560.0;
+        let jeu = self.s.view == View::Hunter && s.width() >= 1100.0 - chasse::COL_JEU + col && s.height() >= 560.0;
         let m = if jeu {
-            Rect::from_min_max(s.min + vec2(20.0, 20.0), pos2(s.right() - 20.0 - chasse::COL_JEU - chasse::ECART, s.bottom() - 20.0))
+            Rect::from_min_max(s.min + vec2(marge, marge), pos2(s.right() - marge - col - ecart, s.bottom() - marge))
         } else {
-            s.shrink(20.0)
+            s.shrink(marge)
         };
-        chasse::verre(ui, &self.hab, m, chasse::ARRONDI);
+        chasse::verre(ui, &self.hab, m, rayon);
         let haut = self.draw_tabs(ui, m, jeu);
         let content = Rect::from_min_max(pos2(m.left(), haut), m.max);
         let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(content).layout(Layout::top_down(Align::Min)));
@@ -141,8 +155,8 @@ impl App {
             });
         }
         if jeu {
-            let rp = Rect::from_min_max(pos2(m.right() + chasse::ECART, s.top() + 20.0), s.max - vec2(20.0, 20.0));
-            chasse::verre(ui, &self.hab, rp, chasse::ARRONDI);
+            let rp = Rect::from_min_max(pos2(m.right() + ecart, s.top() + marge), s.max - vec2(marge, marge));
+            chasse::verre(ui, &self.hab, rp, rayon);
             self.draw_avant_jeu(ui, rp);
         }
         let _ = p;
@@ -150,6 +164,7 @@ impl App {
         self.draw_palette(ui);
         self.draw_help(ui);
         self.draw_apparence(ui);
+        self.draw_raccourcis(ui);
         // déposer une image sur la fenêtre en fait le fond (dans Vigie, déposer n'a pas d'autre sens)
         if !self.apparence_ouverte && self.hab.gerer_depot(ui.ctx()) {
             self.pal = *self.hab.palette();
@@ -201,8 +216,8 @@ impl App {
         self.draw_more_menu(&more);
         xr -= 32.0;
         if !jeu {
-            let (c, tip) = if self.game_active { (Some(p.live), tr!("Mode jeu actif · Quitter")) } else { (None, tr!("Avant de jouer (Ctrl+G)")) };
-            if bouton(ui, xr, Icon::Gamepad, c, tip).clicked() {
+            let (c, tip) = if self.game_active { (Some(p.live), tr!("Mode jeu actif · Quitter").to_string()) } else { (None, self.bulle(tr!("Avant de jouer"), "game")) };
+            if bouton(ui, xr, Icon::Gamepad, c, &tip).clicked() {
                 self.actions.push(if self.game_active { Action::GameExit } else { Action::GameMode });
             }
             xr -= 32.0;
@@ -210,12 +225,12 @@ impl App {
         if self.s.view == View::Procs {
             let tree = self.s.tree;
             let look_c = |on: bool| if on { Some(p.accent) } else { None };
-            if bouton(ui, xr, Icon::Tree, look_c(tree), tr!("Arbre parent / enfants (Ctrl+T)")).clicked() {
+            if bouton(ui, xr, Icon::Tree, look_c(tree), &self.bulle(tr!("Arbre parent / enfants"), "tree")).clicked() {
                 self.s.tree = true;
                 self.rows_dirty = true;
             }
             xr -= 30.0;
-            if bouton(ui, xr, Icon::ListView, look_c(!tree), tr!("Liste à plat (Ctrl+T)")).clicked() {
+            if bouton(ui, xr, Icon::ListView, look_c(!tree), &self.bulle(tr!("Liste à plat"), "tree")).clicked() {
                 self.s.tree = false;
                 self.rows_dirty = true;
             }
@@ -280,6 +295,10 @@ impl App {
             }
             if ui.button(tr!("Apparence…")).clicked() {
                 self.apparence_ouverte = true;
+                ui.close();
+            }
+            if ui.button(tr!("Raccourcis…")).clicked() {
+                self.raccourcis_ouverts = true;
                 ui.close();
             }
             ui.menu_button(tr!("Liste blanche ({c})", c = self.s.whitelist.len()), |ui| {
@@ -353,14 +372,16 @@ impl App {
     // ---------- Volet latéral : jauges système ----------
     fn draw_sidebar(&mut self, ui: &mut Ui) {
         let p = self.pal;
+        // largeur gardée à la taille de texte 100 % ; × taille du texte à l'affichage
+        let k = self.k();
         egui::Panel::left("side")
             .resizable(true)
-            .default_size(self.s.side_w)
-            .min_size(180.0)
-            .max_size(320.0)
+            .default_size(self.s.side_w * k)
+            .min_size(180.0 * k)
+            .max_size(320.0 * k)
             .frame(Frame::NONE.inner_margin(Margin::symmetric(12, 14)))
             .show(ui, |ui| {
-                self.s.side_w = ui.available_width() + 20.0;
+                self.s.side_w = (ui.available_width() + 20.0) / k;
                 let Some(snap) = self.snap.clone() else {
                     ui.label(RichText::new(tr!("Mesure…")).color(p.muted));
                     return;
@@ -383,11 +404,11 @@ impl App {
                     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
                     let on = self.s.view == View::Perf;
                     let bg = if r.hovered() { p.hover_bg } else if on { p.soft } else { Color32::TRANSPARENT };
-                    ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
+                    ui.painter().rect_filled(rect, chasse::cr(7.0), bg);
                     ui.painter().text(pos2(rect.left() + 10.0, rect.top() + 12.0), Align2::LEFT_CENTER, label, FontId::proportional(12.5), p.text);
                     ui.painter().text(pos2(rect.right() - 10.0, rect.top() + 12.0), Align2::RIGHT_CENTER, &val, FontId::proportional(12.0), p.muted);
                     let g = Rect::from_min_max(pos2(rect.left() + 10.0, rect.top() + 24.0), pos2(rect.right() - 10.0, rect.bottom() - 5.0));
-                    ui.painter().rect_filled(g, CornerRadius::same(3), p.code);
+                    ui.painter().rect_filled(g, chasse::cr(3.0), p.code);
                     graph(ui, g.shrink(1.0), h, max, color, true);
                     if r.on_hover_text(tr!("Voir les graphiques (Ctrl+Maj+G)")).clicked() {
                         self.s.view = View::Perf;
@@ -398,7 +419,7 @@ impl App {
                 let total: u64 = self.ghosts.iter().map(|g| g.ram).sum();
                 let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
                 let bg = if r.hovered() { p.hover_bg } else if self.s.view == View::Hunter { p.soft } else { Color32::TRANSPARENT };
-                ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
+                ui.painter().rect_filled(rect, chasse::cr(7.0), bg);
                 let (big, small, c) = if self.ghosts.is_empty() {
                     (tr!("Rien à chasser").to_string(), tr!("aucun fantôme détecté").to_string(), p.add)
                 } else {
@@ -417,7 +438,7 @@ impl App {
                     for pr in self.projects.clone().iter().take(6) {
                         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
                         if r.hovered() {
-                            ui.painter().rect_filled(rect, CornerRadius::same(7), p.hover_bg);
+                            ui.painter().rect_filled(rect, chasse::cr(7.0), p.hover_bg);
                         }
                         let asleep = pr.asleep();
                         let c = if asleep { p.muted } else { p.text };
@@ -534,9 +555,10 @@ impl App {
         // colonnes de droite à gauche
         let mut cols: Vec<(Col, f32, f32)> = Vec::new(); // (col, x_gauche, x_droite)
         let mut x = full.right() - 12.0;
-        let mut avail = full.width() - 260.0;
+        let k = self.k();
+        let mut avail = full.width() - 260.0 * k;
         for &c in self.s.cols.iter().rev() {
-            let w = c.width();
+            let w = (c.width() * k).round();
             if avail < w {
                 continue;
             }
@@ -546,9 +568,9 @@ impl App {
         }
         cols.reverse();
         let name_right = x - 8.0;
-        let header = Rect::from_min_size(full.min, vec2(full.width(), 40.0));
+        let header = Rect::from_min_size(full.min, vec2(full.width(), (40.0 * k).round()));
         ui.painter().line_segment([header.left_bottom(), header.right_bottom()], Stroke::new(1.0, p.border));
-        let hy = |x0: f32, x1: f32| Rect::from_min_max(pos2(x0, header.top() + 14.0), pos2(x1, header.bottom()));
+        let hy = |x0: f32, x1: f32| Rect::from_min_max(pos2(x0, header.top() + 14.0 * k), pos2(x1, header.bottom()));
         self.sort_header(ui, hy(full.left() + 16.0, name_right), Col::Name, false);
         // totaux dans l'en-tête, comme le Gestionnaire (« 23 % » au-dessus de « Processeur »)
         let t = &snap.totals;
@@ -574,7 +596,8 @@ impl App {
             ui.vertical_centered(|ui| ui.label(RichText::new(tr!("Aucun processus ne correspond")).color(p.muted).size(15.0)));
             return;
         }
-        let row_full = ROW_H + ui.spacing().item_spacing.y;
+        let lh = self.ligne();
+        let row_full = lh + ui.spacing().item_spacing.y;
         let mut sa = egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("procs");
         let list_rect = Rect::from_min_max(pos2(full.left(), header.bottom()), full.max);
         if self.scroll_to_cursor {
@@ -606,24 +629,24 @@ impl App {
         let mut click: Option<(Key, egui::Modifiers)> = None;
         let mut dbl: Option<Key> = None;
         let mut ctx_menu_key: Option<Key> = None;
-        let out = sa.show_rows(ui, ROW_H, n, |ui, range| {
+        let out = sa.show_rows(ui, lh, n, |ui, range| {
             for ri in range {
                 let row = &rows[ri];
                 let pr = &snap.procs[row.idx];
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), lh), Sense::click());
                 let selected = self.selected.contains(&pr.key);
                 let is_cursor = self.cursor == Some(pr.key);
                 let bg = if selected { p.sel_bg } else if resp.hovered() { p.hover_bg } else { Color32::TRANSPARENT };
-                ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), CornerRadius::same(6), bg);
+                ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), chasse::cr(6.0), bg);
                 if is_cursor && !selected {
-                    ui.painter().rect_stroke(rect.shrink2(vec2(6.0, 0.5)), CornerRadius::same(6), Stroke::new(1.0, p.accent.gamma_multiply(0.6)), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(rect.shrink2(vec2(6.0, 0.5)), chasse::cr(6.0), Stroke::new(1.0, p.accent.gamma_multiply(0.6)), egui::StrokeKind::Inside);
                 }
                 // cellules « chaudes »
                 for &(c, x0, x1) in &cols {
                     let h = heat(c, pr, row.agg.as_ref(), snap.ncpu);
                     if h > 0.06 {
                         let cell = Rect::from_min_max(pos2(x0 + 2.0, rect.top() + 1.0), pos2(x1, rect.bottom() - 1.0));
-                        ui.painter().rect_filled(cell, CornerRadius::same(4), p.live.gamma_multiply(0.05 + h * 0.4));
+                        ui.painter().rect_filled(cell, chasse::cr(4.0), p.live.gamma_multiply(0.05 + h * 0.4));
                     }
                 }
                 // arbre
@@ -674,7 +697,7 @@ impl App {
                         let badge = format!("{}", a.count);
                         let bw = 12.0 + badge.len() as f32 * 7.0;
                         let br = Rect::from_min_size(pos2(xe, rect.center().y - 9.0), vec2(bw, 18.0));
-                        ui.painter().rect_filled(br, CornerRadius::same(9), p.soft);
+                        ui.painter().rect_filled(br, chasse::cr(9.0), p.soft);
                         ui.painter().text(br.center(), Align2::CENTER_CENTER, badge, FontId::proportional(11.0), p.muted);
                     }
                 }
@@ -898,7 +921,7 @@ impl App {
             });
             if let Some(g) = self.ghosts.iter().find(|g| g.key == pr.key) {
                 ui.add_space(4.0);
-                Frame::new().fill(p.live_bg).corner_radius(CornerRadius::same(8)).inner_margin(Margin::same(8)).show(ui, |ui| {
+                Frame::new().fill(p.live_bg).corner_radius(chasse::cr(8.0)).inner_margin(Margin::same(8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     icon_label(ui, Icon::Ghost, format!("{} — {}", g.kind.label(), g.reason), 12.5, p.live);
                 });
@@ -930,7 +953,7 @@ impl App {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(val).size(12.5).strong()));
                 });
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
-                ui.painter().rect_filled(r, CornerRadius::same(6), p.code);
+                ui.painter().rect_filled(r, chasse::cr(6.0), p.code);
                 graph(ui, r.shrink(2.0), h, max, color, true);
                 ui.add_space(4.0);
             };
@@ -1045,7 +1068,7 @@ impl App {
                         for _ in 0..cols {
                             let Some((title, big, small, h, max, color)) = it.next() else { break };
                             ui.allocate_ui_with_layout(vec2(cw, 210.0), Layout::top_down(Align::Min), |ui| {
-                                Frame::new().fill(p.side).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(14)).show(ui, |ui| {
+                                Frame::new().fill(p.side).stroke(Stroke::new(1.0, p.border)).corner_radius(chasse::cr(10.0)).inner_margin(Margin::same(14)).show(ui, |ui| {
                                     ui.set_width(cw - 30.0);
                                     ui.horizontal(|ui| {
                                         ui.label(RichText::new(title).size(15.0).strong());
@@ -1054,7 +1077,7 @@ impl App {
                                     ui.label(RichText::new(small).size(11.5).color(p.muted));
                                     let metric = metric_of(title);
                                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 120.0), if metric.is_some() { Sense::click() } else { Sense::hover() });
-                                    ui.painter().rect_filled(r, CornerRadius::same(6), p.code);
+                                    ui.painter().rect_filled(r, chasse::cr(6.0), p.code);
                                     for i in 1..4 {
                                         let y = r.top() + r.height() * i as f32 / 4.0;
                                         ui.painter().line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, p.border.gamma_multiply(0.5)));
@@ -1100,7 +1123,7 @@ impl App {
                 // V4 : boîte noire épinglée
                 if let Some((m, i)) = self.bb_pin {
                     if let Some(mo) = self.blackbox.get(i).cloned() {
-                        Frame::new().fill(p.live_bg).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(12)).show(ui, |ui| {
+                        Frame::new().fill(p.live_bg).corner_radius(chasse::cr(10.0)).inner_margin(Margin::same(12)).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
                                 let (ir, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
@@ -1294,14 +1317,63 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         let mut open = true;
-        egui::Window::new(tr!("Apparence")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
-            ui.set_width(460.0);
-            if self.hab.reglages(ui) {
-                self.pal = *self.hab.palette();
-            }
+        // deux colonnes (fond | texte, disposition, nuit, thèmes) : une seule dépasse la fenêtre
+        let l = 380.0 * self.k();
+        egui::Window::new(tr!("Apparence")).open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
+            ui.horizontal_top(|ui| {
+                let a = ui.vertical(|ui| {
+                    ui.set_width(l);
+                    self.hab.reglages_fond(ui)
+                });
+                ui.separator();
+                let b = ui.vertical(|ui| {
+                    ui.set_width(l);
+                    self.hab.reglages_perso(ui)
+                });
+                if a.inner | b.inner {
+                    self.pal = *self.hab.palette();
+                }
+            });
         });
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.apparence_ouverte = false;
+        }
+    }
+
+    /// « Nom (touches) », ou le nom seul si le raccourci est effacé.
+    fn bulle(&self, nom: &str, id: &str) -> String {
+        match self.touches(id) {
+            k if k.is_empty() => nom.to_string(),
+            k => format!("{nom} ({k})"),
+        }
+    }
+
+    /// Touches en vigueur d'un raccourci réglable (texte affiché), vide s'il n'y en a pas.
+    pub fn touches(&self, id: &str) -> String {
+        self.rac.iter().find(|e| e.id == id).and_then(|e| e.raccourci).map_or(String::new(), |r| socle::i18n::keys(&r.texte()))
+    }
+
+    /// Fenêtre « Raccourcis » : éditeur du socle (capture des touches, conflits signalés).
+    fn draw_raccourcis(&mut self, ui: &mut Ui) {
+        if !self.raccourcis_ouverts {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        let p = self.pal;
+        let mut open = true;
+        egui::Window::new(tr!("Raccourcis")).open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(&ctx, |ui| {
+            if let Some(i) = socle::ui::raccourcis::editeur(ui, &p, egui::Id::unique("vigie-rac"), "Vigie", &mut self.rac) {
+                let e = &self.rac[i];
+                if e.raccourci == e.defaut {
+                    self.s.raccourcis.remove(&e.id);
+                } else {
+                    self.s.raccourcis.insert(e.id.clone(), e.raccourci.map(|r| r.texte()));
+                }
+                self.s.save();
+            }
+        });
+        if !open {
+            self.raccourcis_ouverts = false;
         }
     }
 
@@ -1323,15 +1395,15 @@ impl App {
                     ("Ctrl+1 / 2 / 3 / 4", tr!("Processus / Chasseur / Performances / Démarrage (aussi Ctrl+Maj+P / F / G / D)")),
                     (tr!("↑ ↓ PgPréc PgSuiv Début Fin"), tr!("Naviguer (Maj : étendre la sélection)")),
                     ("← →", tr!("Replier / déplier (arbre)")),
-                    ("Ctrl+T", tr!("Arbre / liste à plat")),
+                    (&*self.touches("tree"), tr!("Arbre / liste à plat")),
                     (tr!("Entrée"), tr!("Basculer vers la fenêtre du processus")),
                     (tr!("Suppr / Maj+Suppr"), tr!("Terminer / terminer l’arborescence")),
                     (tr!("Espace"), tr!("Suspendre / reprendre")),
                     ("Ctrl+E", tr!("Ouvrir l’emplacement")),
                     (tr!("Ctrl+C / Ctrl+Maj+C"), tr!("Copier nom et PID / chemin")),
                     ("Ctrl+A", tr!("Tout sélectionner")),
-                    ("Ctrl+G", tr!("Mode avant de jouer")),
-                    ("F5", tr!("Mesurer maintenant")),
+                    (&*self.touches("game"), tr!("Mode avant de jouer")),
+                    (&*self.touches("sample"), tr!("Mesurer maintenant")),
                     (tr!("Échap"), tr!("Effacer la recherche / la sélection")),
                     (tr!("Souris sur la liste"), tr!("L’ordre se fige pour viser sans que ça bouge")),
                 ] {
@@ -1350,18 +1422,19 @@ impl App {
     /// L'id encode l'action : `view:hunter`, `goto:1234:133…`, `killname:node.exe`…
     fn palette_commands(&self) -> Vec<Command> {
         let mut v = vec![
-            Command::new("game", tr!("Mode avant de jouer")).group(tr!("Jeu")).keys("Ctrl+G").icon(Icon::Gamepad),
+            Command::new("game", tr!("Mode avant de jouer")).group(tr!("Jeu")).keys(self.touches("game")).icon(Icon::Gamepad),
             Command::new("clean_safe", tr!("Nettoyer les fantômes sûrs")).group(tr!("Chasseur")).icon(Icon::Broom).enabled(!self.safe_ghosts().is_empty()),
             Command::new("trim_bg", tr!("Mettre en veille les apps en arrière-plan")).group(tr!("Mémoire")).icon(Icon::Sleep),
             Command::new("view:procs", tr!("Vue Processus")).group(tr!("Vue")).keys("Ctrl+1").icon(Icon::ListView),
             Command::new("view:hunter", tr!("Vue Chasseur de RAM")).group(tr!("Vue")).keys("Ctrl+2").icon(Icon::Ghost),
             Command::new("view:perf", tr!("Vue Performances")).group(tr!("Vue")).keys("Ctrl+3").icon(Icon::Chart),
             Command::new("view:startup", tr!("Vue Démarrage")).group(tr!("Vue")).keys("Ctrl+4").icon(Icon::Power),
-            Command::new("tree", tr!("Arbre / liste à plat")).group(tr!("Vue")).keys("Ctrl+T").icon(Icon::Tree),
+            Command::new("tree", tr!("Arbre / liste à plat")).group(tr!("Vue")).keys(self.touches("tree")).icon(Icon::Tree),
             Command::new("theme", tr!("Basculer clair / sombre")).group(tr!("Vue")).icon(if self.hab.sombre() { Icon::Sun } else { Icon::Moon }),
-            Command::new("sample", tr!("Mesurer maintenant")).group(tr!("Système")).keys("F5").icon(Icon::Refresh),
+            Command::new("sample", tr!("Mesurer maintenant")).group(tr!("Système")).keys(self.touches("sample")).icon(Icon::Refresh),
             Command::new("taskmgr", if self.taskmgr { tr!("Rendre Ctrl+Maj+Échap au Gestionnaire Windows") } else { tr!("Remplacer le Gestionnaire des tâches") }).group(tr!("Système")).icon(Icon::Settings),
             Command::new("help", tr!("Raccourcis clavier")).group(tr!("Aide")).keys("F1").icon(Icon::Keyboard),
+            Command::new("raccourcis", tr!("Modifier les raccourcis")).group(tr!("Aide")).icon(Icon::Keyboard),
         ];
         if self.game_active {
             v.insert(0, Command::new("game_exit", tr!("Quitter le mode jeu")).group(tr!("Jeu")).icon(Icon::Gamepad));
@@ -1472,6 +1545,10 @@ impl App {
                 self.help = true;
                 return;
             }
+            "raccourcis" => {
+                self.raccourcis_ouverts = true;
+                return;
+            }
             "elevate" => Action::Elevate,
             _ => {
                 if let Some(port) = id.strip_prefix("port:").and_then(|x| x.parse().ok()) {
@@ -1529,7 +1606,7 @@ impl App {
                 self.palette.open();
             }
         }
-        if self.palette.is_open() || self.confirm.is_some() {
+        if self.palette.is_open() || self.confirm.is_some() || self.raccourcis_ouverts {
             return;
         }
         // Ctrl+1…4 : touche physique (socle::keys), marche en AZERTY
@@ -1543,34 +1620,28 @@ impl App {
             }
         }
         let typing = ctx.memory(|m| m.focused().is_some()) && ctx.egui_wants_keyboard_input();
+        // Ctrl+Maj+lettre (vues) passe avant les raccourcis réglables : consume ignore Maj
+        let vues = ctx.input_mut(|i| [(Key::P, View::Procs), (Key::F, View::Hunter), (Key::G, View::Perf), (Key::D, View::Startup)].into_iter().find(|(k, _)| i.consume_key(M::COMMAND | M::SHIFT, *k)).map(|(_, v)| v));
+        if let Some(v) = vues {
+            self.s.view = v;
+        }
+        // raccourcis réglables (Ctrl+G, F5 partout ; Ctrl+T dans la liste, hors saisie)
+        let appuyes: Vec<String> = self.rac.iter().filter(|e| (e.id != "tree" || (!typing && self.s.view == View::Procs)) && e.raccourci.is_some_and(|r| r.appuye(ctx))).map(|e| e.id.clone()).collect();
+        for id in appuyes {
+            self.run_command(&id);
+        }
         let mut acts = Vec::new();
         ctx.input_mut(|i| {
-            // Vues : Ctrl+Maj+lettre (pas de Ctrl+chiffre : en AZERTY, egui ne reçoit pas les chiffres).
-            // Avant Ctrl+P / F / G : consume_key ignore Maj quand elle n'est pas précisée.
-            for (k, v) in [(Key::P, View::Procs), (Key::F, View::Hunter), (Key::G, View::Perf), (Key::D, View::Startup)] {
-                if i.consume_key(M::COMMAND | M::SHIFT, k) {
-                    self.s.view = v;
-                }
-            }
+            // Vues : Ctrl+Maj+lettre (plus haut, avant les raccourcis réglables).
             if i.consume_key(M::COMMAND, Key::F) {
                 self.s.view = View::Procs;
                 self.focus_search = true;
-            }
-            if i.consume_key(M::COMMAND, Key::G) {
-                acts.push(Action::GameMode);
-            }
-            if i.consume_key(M::NONE, Key::F5) {
-                acts.push(Action::SampleNow);
             }
             if i.consume_key(M::NONE, Key::F1) {
                 self.help = !self.help;
             }
             if typing || self.s.view != View::Procs {
                 return;
-            }
-            if i.consume_key(M::COMMAND, Key::T) {
-                self.s.tree = !self.s.tree;
-                self.rows_dirty = true;
             }
             let page = 15;
             for (k, d) in [(Key::ArrowDown, 1), (Key::ArrowUp, -1), (Key::PageDown, page), (Key::PageUp, -page), (Key::End, 100_000), (Key::Home, -100_000)] {
@@ -1695,11 +1766,11 @@ impl App {
                     let r_now = e.exe.as_ref().and_then(|x| ram.get(x)).copied();
                     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
                     let bg = if resp.hovered() { p.hover_bg } else { Color32::TRANSPARENT };
-                    ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
+                    ui.painter().rect_filled(rect, chasse::cr(8.0), bg);
                     // interrupteur
                     let sw = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(36.0, 20.0));
                     let sr = ui.interact(sw, ui.id().with(("sw", i)), Sense::click());
-                    ui.painter().rect_filled(sw, CornerRadius::same(10), if e.enabled { p.accent } else { p.soft });
+                    ui.painter().rect_filled(sw, chasse::cr(10.0), if e.enabled { p.accent } else { p.soft });
                     let kx = if e.enabled { sw.right() - 10.0 } else { sw.left() + 10.0 };
                     ui.painter().circle_filled(pos2(kx, sw.center().y), 7.0, if e.enabled { p.on_accent } else { p.muted });
                     let locked = e.source.needs_admin() && !self.elevated;
@@ -1840,5 +1911,35 @@ mod tests {
         assert_eq!(app.s.view, View::Startup);
         press(&ctx, &mut app, Key::Num2, ctrl);
         assert_eq!(app.s.view, View::Hunter);
+    }
+}
+
+/// Raccourcis réglables (Ctrl+G, F5, Ctrl+T par défaut), avec ceux que l'utilisateur a changés.
+pub fn raccourcis(s: &crate::app::Settings) -> Vec<socle::ui::raccourcis::Entree> {
+    use socle::ui::raccourcis::{Entree, Raccourci};
+    let mut v = vec![
+        Entree::new("game", tr!("Mode avant de jouer"), Raccourci::lire("Ctrl+G")),
+        Entree::new("sample", tr!("Mesurer maintenant"), Raccourci::lire("F5")),
+        Entree::new("tree", tr!("Arbre / liste à plat"), Raccourci::lire("Ctrl+T")),
+    ];
+    for e in &mut v {
+        if let Some(t) = s.raccourcis.get(&e.id) {
+            e.raccourci = t.as_deref().and_then(Raccourci::lire);
+        }
+    }
+    v
+}
+
+#[cfg(test)]
+mod raccourcis_tests {
+    #[test]
+    fn raccourcis_relus() {
+        let mut s = crate::app::Settings::default();
+        assert_eq!(super::raccourcis(&s)[0].raccourci.map(|r| r.texte()).as_deref(), Some("Ctrl+G"));
+        s.raccourcis.insert("tree".into(), Some("Ctrl+Maj+T".into()));
+        s.raccourcis.insert("sample".into(), None);
+        let v = super::raccourcis(&s);
+        assert_eq!(v[2].raccourci.map(|r| r.texte()).as_deref(), Some("Ctrl+Maj+T"));
+        assert_eq!(v[1].raccourci, None);
     }
 }

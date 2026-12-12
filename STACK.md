@@ -152,7 +152,7 @@ Depuis la v0.2.0 : **maquette B « Chasse »** (`socle/examples/maquettes_vigie.
 - **Sûreté** : « Nettoyer », les remèdes WSL / Docker, « Nettoyer les fantômes sûrs » (Ctrl+K) et le mode jeu (bouton et Ctrl+G) ouvrent toujours une confirmation qui liste les cibles ; le mode jeu seulement s'il va terminer des processus (v0.2.1) (test `nettoyer_demande_confirmation`).
 - Textes courts : les explications sont dans les infobulles (règles « sûr », descendants, « Quitter », sources du Démarrage).
 - Autres vues : dans le panneau de verre, sans fonds propres (volet latéral et détails séparés par des filets), barre d'état en bas.
-- Apparence (menu ⋯ ou Ctrl+K) : thème Sombre / Clair / Comme Windows, fond (uni, image, dossier, fond Windows, Spotlight), opacité du verre jusqu'à 0 %, accent. Déposer une image sur la fenêtre en fait le fond. L'ancien réglage `dark` est converti une fois en thème.
+- Apparence (menu ⋯ ou Ctrl+K) : thème Sombre / Clair / Comme Windows, fond (uni, image, dossier, fond Windows, Spotlight), opacité du verre jusqu'à 0 %, accent. Déposer une image sur la fenêtre en fait le fond. L'ancien réglage `dark` est converti une fois en thème. Depuis la v0.3.0 (socle v0.3.0), aussi police, taille du texte, densité, coins, profil Nuit et thèmes partagés (fenêtre sur deux colonnes) : lignes = `hab.ligne()` × taille du texte, marges × densité, colonne « Avant de jouer », largeurs de colonnes et positions du chasseur × taille du texte, rayons × coins / 10 (`chasse::cr`). Espacements propres de Vigie posés avant `Habillage::new` (la densité part d'eux).
 - Cellules du tableau colorées selon la charge (`live`, alpha 0,05 à 0,45) ; graphiques en aire (ligne 1,5 px + remplissage alpha 0,22) ; icônes des exe extraites par le shell.
 - Logo : `assets/make_icon.py` (carré crème, courbe d'activité bleue, point orange).
 
@@ -259,6 +259,8 @@ Objectifs de DIRECTION.md §2 :
 | RAM privée | 34,3 Mo | 36,9 Mo |
 | Exe | 6,13 Mo | 10,55 Mo (`images` + `panic = "unwind"`) |
 | Fenêtre réduite, CPU 30 s (v0.2.1) | 31 ms | 16 ms, aucune image dessinée |
+
+**v0.3.0 (socle v0.3.0, rien de personnalisé)**, même méthode, machine chargée à ~90 % par d'autres applis : première image 147 ms contre 201 ms (8 essais alternés, bruit de ±150 ms) ; CPU au repos 1 062 à 1 188 ms / 30 s contre 1 047 à 1 281 ms (0.2.4, mêmes essais) ; RAM privée 39,3 à 39,9 Mo contre 38,5 à 39,5 Mo ; exe 11,0 Mo (+0,4 Mo).
 
 Exe : ~10,6 Mo depuis la v0.2.0 (~5,9 Mo avant). La police emoji, retirée depuis le socle v0.1.3, coûtait 13 Mo.
 

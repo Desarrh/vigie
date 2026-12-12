@@ -85,6 +85,8 @@ La colonne montre aussi, pour le dernier jeu suivi, le besoin (pic + 10 %) face 
 | Ctrl+E, Ctrl+C, Ctrl+Maj+C | Emplacement, copier nom+PID, copier le chemin |
 | Ctrl+T, F5, F1 | Arbre/liste, mesurer maintenant, aide |
 
+Ctrl+G, F5 et Ctrl+T se changent dans ⋯ → Raccourcis… (conflits avec les raccourcis globaux des autres applis signalés).
+
 Tant que la souris survole la liste, l'ordre des lignes se fige (on vise sans que ça bouge).
 
 ## Ligne de commande (pour le launcher)
