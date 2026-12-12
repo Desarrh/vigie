@@ -59,7 +59,7 @@ Le Gestionnaire des tâches de Windows montre ce qui tourne, mais il ne dit pas 
 
 - **Langage** : Rust, édition 2024 (rustc 1.99). Crate `vigie` 0.2.3.
 - **Socle** :
-  - version : tag `v0.2.5` (flou du verre réglable jusqu'à net, verre invisible : `hab.contour_texte` avant `tessellate` dans les deux boucles de rendu ; fenêtres posées par-dessus opaques et contour selon la couleur du texte, fournis par le socle), features `ui`, `settings`, `crash`, `instance`, `testmode`, `habillage` (qui tire `images`, d'où `panic = "unwind"` depuis la v0.2.0 : une image de fond illisible est rattrapée au lieu d'arrêter Vigie) ;
+  - version : tag `v0.4.0` (thème Personnalisé, mémoire des fonds), features `ui`, `settings`, `crash`, `instance`, `testmode`, `habillage` (qui tire `images`, d'où `panic = "unwind"` depuis la v0.2.0 : une image de fond illisible est rattrapée au lieu d'arrêter Vigie) ;
   - polices : Segoe UI avec le vrai gras (`bold: true`) et Segoe UI Black (`install_display`) pour le chiffre principal du chasseur ; ni emoji ;
   - surcharge locale : `.cargo/config.toml` (non versionné) remplace le tag par `../socle`, mais seulement quand la copie locale a la même version que celle verrouillée dans `Cargo.lock`.
 - **Interface** : `egui` 0.37, `egui-winit` 0.37 (clipboard, links), `winit` 0.30.13.
@@ -154,7 +154,7 @@ Depuis la v0.2.0 : **maquette B « Chasse »** (`socle/examples/maquettes_vigie.
 - Autres vues : dans le panneau de verre, sans fonds propres (volet latéral et détails séparés par des filets), barre d'état en bas.
 - Apparence (menu ⋯ ou Ctrl+K) : thème Sombre / Clair / Comme Windows, fond (uni, image, dossier, fond Windows, Spotlight), opacité du verre jusqu'à 0 %, accent. Déposer une image sur la fenêtre en fait le fond. L'ancien réglage `dark` est converti une fois en thème. Depuis la v0.3.0 (socle v0.3.0), aussi police, taille du texte, densité, coins, profil Nuit et thèmes partagés (fenêtre sur deux colonnes) : lignes = `hab.ligne()` × taille du texte, marges × densité, colonne « Avant de jouer », largeurs de colonnes et positions du chasseur × taille du texte, rayons × coins / 10 (`chasse::cr`). Espacements propres de Vigie posés avant `Habillage::new` (la densité part d'eux).
 - Cellules du tableau colorées selon la charge (`live`, alpha 0,05 à 0,45) ; graphiques en aire (ligne 1,5 px + remplissage alpha 0,22) ; icônes des exe extraites par le shell.
-- Logo : `assets/make_icon.py` (carré crème, courbe d'activité bleue, point orange).
+- Logo (`assets/icon.ico`, `icon.png` 256, `icon64.png` fenêtre) : symbole en relief sur un paysage à la couleur de Vigie, chaque taille dessinée à part (sources `C:\Dev\maquettes\icones\final-D2\vigie\`).
 
 ## 5. Conventions
 
